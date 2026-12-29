@@ -21,6 +21,7 @@ jobs:
           echo "30e6b6d141f0cd5bebd629ad1d0ef1324e60091bb20662d026b402ba58c59937  /tmp/editor.zip" | sha256sum -c
           echo "942366dc4e27e7686a99da4d3cfb1b8ae8d3eb9444f6d8217eef16245b599ef2  /tmp/templates.zip" | sha256sum -c
           unzip -q /tmp/editor.zip -d /tmp
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.6.2.stable"
           unzip -qj /tmp/templates.zip templates/windows_release_x86_64.exe -d "$HOME/.local/share/godot/export_templates/4.6.2.stable"
       - name: Build Windows x64
         run: |
