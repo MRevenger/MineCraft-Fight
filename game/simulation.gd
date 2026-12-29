@@ -106,6 +106,8 @@ class Ball:
 	func attacks_needed() -> int:
 		return maxi(1,int(stats.attacks_per_enchant-bonus("looting")))
 
+	var enchant_rng: RandomNumberGenerator
+
 	func enchant(tick: int):
 		var choices := []
 		var weights := PackedFloat32Array()
@@ -115,7 +117,7 @@ class Ball:
 				choices.append(id)
 				weights.append(spec.get("weight",1))
 		if not choices.is_empty():
-			var key = choices[RandomNumberGenerator.new().rand_weighted(weights)]
+			var key = choices[enchant_rng.rand_weighted(weights)]
 			grant_enchant(key,tick)
 	var last_attack := -1
 	var critical := false
@@ -148,6 +150,10 @@ var layout := {}
 var environment := "洞穴"
 var poison_multiplier := 1.0
 var spawns := []
+var match_seed := 0
+var match_rng := RandomNumberGenerator.new()
+var roster := []
+var spawn_pools := {}
 var obstacles := {}
 var end_tick := -1
 var winner := -1
@@ -173,8 +179,12 @@ func configure(map: Dictionary, lineup: Array) -> bool:
 		var grid := Vector2i(int(key)%36,floori(int(key)/36.0))
 		if Terrain.contains(map,Vector2(grid)+Vector2(0.5,0.5)):
 			obstacles[grid] = Rect2(STAGE.position+Vector2(grid)*CELL,CELL)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1041
+	spawn_pools.clear()
+	roster = lineup.duplicate(true)
+	return reset()
+
+func place_roster() -> bool:
+	var lineup := roster
 	if lineup.is_empty():
 		return false
 	# Reserve space for large bodies first, keeping the original roster order.
@@ -183,8 +193,8 @@ func configure(map: Dictionary, lineup: Array) -> bool:
 	for unit in lineup:
 		radii.append(float(rules[unit.get("kind","test")].radius))
 	order.sort_custom(func(a,b): return radii[a]>radii[b])
-	var pools := {}
-	spawns.resize(lineup.size())
+	var area := Terrain.bounds(layout)
+	var pools := spawn_pools
 	for index in order:
 		var radius: float = radii[index]
 		if not pools.has(radius):
@@ -193,34 +203,46 @@ func configure(map: Dictionary, lineup: Array) -> bool:
 			for y in range(-21,22):
 				for x in range(-36,37):
 					var p := area_center+Vector2(x,y)*CELL*0.5
-					if Terrain.contains(map,(p-STAGE.position)/CELL,(radius+0.1)/CELL.x) and nearby(p,radius+0.1).is_empty():
+					if Terrain.contains(layout,(p-STAGE.position)/CELL,(radius+0.1)/CELL.x) and nearby(p,radius+0.1).is_empty():
 						pool.append(p)
 			pools[radius] = pool
-		var spots: Array = pools[radius]
+		if pools[radius].is_empty():
+			return false
+	# Retry unlucky placements on crowded maps without rebuilding the grid.
+	for attempt in 8:
+		var next := try_placement(order,radii)
+		if not next.is_empty():
+			spawns = next
+			return true
+	return false
+
+func try_placement(order: Array,radii: Array) -> Array:
+	var next := []
+	next.resize(roster.size())
+	for index in order:
+		var radius: float = radii[index]
+		var spots: Array = spawn_pools[radius]
 		var candidate := Vector2.ZERO
 		var best := -INF
-		if spots.is_empty():
-			return false
-		var first := rng.randi_range(0,spots.size()-1)
+		var first := match_rng.randi_range(0,spots.size()-1)
 		for j in spots.size():
 			var p: Vector2 = spots[(first+j)%spots.size()]
 			var gap := INF
 			for k in order:
 				if k==index:
 					break
-				gap = minf(gap,p.distance_to(spawns[k][0])-radius-radii[k])
+				gap = minf(gap,p.distance_to(next[k][0])-radius-radii[k])
 			if gap>best:
 				candidate = p
 				best = gap
 			if gap>=85:
 				break
 		if best<0:
-			return false
-		var unit = lineup[index]
+			return []
+		var unit = roster[index]
 		var speed := maxf(0,unit.speed-(100 if environment=="沼泽" else 0))
-		spawns[index] = [candidate,Vector2.RIGHT.rotated(rng.randf_range(0,TAU))*speed,unit]
-	reset()
-	return true
+		next[index] = [candidate,Vector2.RIGHT.rotated(match_rng.randf_range(0,TAU))*speed,unit]
+	return next
 
 func nearby(p: Vector2,r: float) -> Array:
 	var hits := []
@@ -252,7 +274,19 @@ func resolve_tiles(b: Ball):
 func _init() -> void:
 	reset()
 
-func reset() -> void:
+func reset() -> bool:
+	if not layout.is_empty():
+		# Godot initializes the global generator once per process. Draw a
+		# fresh seed even when multiple games start in the same frame.
+		match_seed = (randi()<<31) | (randi() & 0x7fffffff)
+		match_rng.seed = match_seed
+		if not place_roster():
+			if spawns.is_empty():
+				return false
+			# Keep the last legal positions if a packed arena cannot be
+			# repacked on restart. Still randomize all movement directions.
+			for entry in spawns:
+				entry[1] = Vector2.from_angle(match_rng.randf_range(0,TAU))*entry[1].length()
 	arrows.clear()
 	arrow_hit_tick = -1
 	drains.clear()
@@ -269,6 +303,7 @@ func reset() -> void:
 		for entry in spawns:
 			var unit = entry[2]
 			var b := Ball.new(entry[0],entry[1])
+			b.enchant_rng = match_rng
 			b.stats = rules[unit.get("kind","test")]
 			b.stand = unit.get("kind","test")=="test"
 			b.trident = unit.get("kind","test")=="trident"
@@ -285,13 +320,14 @@ func reset() -> void:
 			b.damage = int(unit.damage)
 			b.cooldown = unit.cd
 			balls.append(b)
-		return
+		return true
 	balls.assign([
 		Ball.new(Vector2(247, 209), Vector2(276, 148)),
 		Ball.new(Vector2(1033, 223), Vector2(-252, 142)),
 		Ball.new(Vector2(340, 592), Vector2(168, -234)),
 		Ball.new(Vector2(922, 551), Vector2(-218, -198)),
 	])
+	return true
 
 func step() -> void:
 	if finished:
