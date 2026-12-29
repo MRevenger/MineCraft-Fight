@@ -1,0 +1,748 @@
+extends RefCounted
+
+const FIELD := Rect2(64, 80, 1152, 664)
+const STEP := 1.0 / 120.0
+const TRACE_LENGTH := 42
+const FALL_TICKS := 76
+const DEATH_TICKS := 148
+const FLASH_TICKS := 48
+static var rules: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://config.json"))
+const Terrain = preload("res://game/terrain.gd")
+const CELL := Vector2.ONE*(664.0/21)
+const STAGE := Rect2(Vector2(640,412)-Terrain.SIZE*CELL*0.5,Terrain.SIZE*CELL)
+var limits := FIELD
+const COLORS := [Color("ff5555"),Color("559cff"),Color("55ef78"),Color("ffdc42"),Color("d57aff")]
+
+class Ball:
+	var executed := false
+	var stand := false
+	var trident := false
+	var charging := false
+	var charge_tick := 0
+	var dashing := false
+	var repeat_tick := -1
+	var heal_tick := -1000
+	var heal_amount := 0
+	var stop_tick := -1000
+	var dash_trail := []
+	var dash_steps := 0
+	var dash_hits := {}
+	var dash_speed := 0.0
+	var roam := Vector2.ZERO
+	var repeats := 0
+	var return_tick := -1
+	var lightning_tick := -1000
+	var lightning_pos := Vector2.ZERO
+	var ready_from := 0
+
+	func charge_time() -> float:
+		return stats.charge_seconds/(1+bonus("riptide"))
+
+	func dash_damage() -> int:
+		var ratio := inverse_lerp(stats.min_speed,stats.max_speed,dash_speed)
+		return roundi(lerpf(stats.min_damage,stats.max_damage,maxf(0,ratio)))
+
+	var bow := false
+	var bow_hits := 0
+	var drawing := false
+	var draw_tick := -1
+	var draw_progress := 0.0
+	var recoil := Vector2.ZERO
+	var shove := Vector2.ZERO
+	var shove_until := -1
+	var wall_damage := 0
+	var axe := false
+	var sword := false
+	var stats: Dictionary
+	var facing := -PI/4
+	var swing_angle := 0.0
+	var swing_range := 0.0
+	var enchants := {}
+	var attacks := 0
+	var enchant_tick := -1
+	var burn_end := -1
+	var burn_next := -1
+	var burn_rate := 0.0
+
+	func bonus(key: String) -> float:
+		return enchants.get(key,0)*stats.enchants[key].bonus if enchants.has(key) else 0.0
+
+	func grant_enchant(key: String, tick: int, levels:=1) -> bool:
+		if not stats.get("enchants",{}).has(key) or levels<1:
+			return false
+		var old := int(enchants.get(key,0))
+		var level := mini(old+levels,int(stats.enchants[key].max))
+		if level<=old:
+			return false
+		enchants[key] = level
+		enchant_tick = tick
+		return true
+
+	func interval() -> float:
+		if bow:
+			return maxf(stats.min_interval,cooldown*bow_factor())
+		return maxf(STEP,cooldown*(1.0-bonus("efficiency")))
+
+	func bow_factor() -> float:
+		return pow(1.0-stats.hit_reduction,bow_hits)/(1.0+bonus("infinity"))
+
+	func draw_time() -> float:
+		return clampf(stats.draw_seconds*bow_factor(),STEP,interval())
+
+	func cooldown_progress(tick: int) -> float:
+		if trident:
+			if dashing:
+				return 1.0
+			if charging:
+				return clampf((tick-charge_tick)*STEP/charge_time(),0,1)
+			return clampf((tick-ready_from)*STEP/interval(),0,1)
+		if last_attack<0:
+			return draw_progress if bow else 1.0
+		return clampf((tick-last_attack)*STEP/interval(),0,1)
+
+	func reach() -> float:
+		return stats.range+bonus("sweeping") if sword or axe else radius
+
+	func attacks_needed() -> int:
+		return maxi(1,int(stats.attacks_per_enchant-bonus("looting")))
+
+	func enchant(tick: int):
+		var choices := []
+		var weights := PackedFloat32Array()
+		for id in stats.enchants:
+			var spec = stats.enchants[id]
+			if enchants.get(id,0)<spec.max and spec.get("weight",1)>0:
+				choices.append(id)
+				weights.append(spec.get("weight",1))
+		if not choices.is_empty():
+			var key = choices[RandomNumberGenerator.new().rand_weighted(weights)]
+			grant_enchant(key,tick)
+	var last_attack := -1
+	var critical := false
+	var impact := Vector2.ZERO
+	var label := "Test"
+	var radius := 36.0
+	var max_hp := 10
+	var hp := 10
+	var damage := 0
+	var pending := 0
+	var previous_hp := 0
+	var hit_tick := -1000
+	var death_tick := -1
+	var cooldown := 0.0
+	var team := 0
+	var pos: Vector2
+	var velocity: Vector2
+	var trace := PackedVector2Array()
+
+	func _init(at: Vector2, speed: Vector2) -> void:
+		pos = at
+		velocity = speed
+
+var balls: Array[Ball] = []
+var contacts: Array[Dictionary] = []
+var ticks := 0
+var wall_hits := 0
+var ball_hits := 0
+var layout := {}
+var environment := "洞穴"
+var poison_multiplier := 1.0
+var spawns := []
+var obstacles := {}
+var end_tick := -1
+var winner := -1
+var finished := false
+var impacts := {}
+var drains := []
+var arrows: Array[Dictionary] = []
+var arrow_hit_tick := -1
+
+func configure(map: Dictionary, lineup: Array) -> bool:
+	layout = map
+	environment = Terrain.environment(map)
+	poison_multiplier = 2.0 if environment=="沼泽" else 1.0
+	var area := Terrain.bounds(map)
+	limits = Rect2(STAGE.position+area.position*CELL,area.size*CELL)
+	if map.circle:
+		limits = STAGE
+	obstacles.clear()
+	for grid in Terrain.rim(map):
+		obstacles[grid] = Rect2(STAGE.position+Vector2(grid)*CELL,CELL)
+	spawns.clear()
+	for key in map.walls:
+		var grid := Vector2i(int(key)%36,floori(int(key)/36.0))
+		if Terrain.contains(map,Vector2(grid)+Vector2(0.5,0.5)):
+			obstacles[grid] = Rect2(STAGE.position+Vector2(grid)*CELL,CELL)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1041
+	if lineup.is_empty():
+		return false
+	# Reserve space for large bodies first, keeping the original roster order.
+	var order := range(lineup.size())
+	var radii := []
+	for unit in lineup:
+		radii.append(float(rules[unit.get("kind","test")].radius))
+	order.sort_custom(func(a,b): return radii[a]>radii[b])
+	var pools := {}
+	spawns.resize(lineup.size())
+	for index in order:
+		var radius: float = radii[index]
+		if not pools.has(radius):
+			var pool := []
+			var area_center := STAGE.position+area.get_center()*CELL
+			for y in range(-21,22):
+				for x in range(-36,37):
+					var p := area_center+Vector2(x,y)*CELL*0.5
+					if Terrain.contains(map,(p-STAGE.position)/CELL,(radius+0.1)/CELL.x) and nearby(p,radius+0.1).is_empty():
+						pool.append(p)
+			pools[radius] = pool
+		var spots: Array = pools[radius]
+		var candidate := Vector2.ZERO
+		var best := -INF
+		if spots.is_empty():
+			return false
+		var first := rng.randi_range(0,spots.size()-1)
+		for j in spots.size():
+			var p: Vector2 = spots[(first+j)%spots.size()]
+			var gap := INF
+			for k in order:
+				if k==index:
+					break
+				gap = minf(gap,p.distance_to(spawns[k][0])-radius-radii[k])
+			if gap>best:
+				candidate = p
+				best = gap
+			if gap>=85:
+				break
+		if best<0:
+			return false
+		var unit = lineup[index]
+		var speed := maxf(0,unit.speed-(100 if environment=="沼泽" else 0))
+		spawns[index] = [candidate,Vector2.RIGHT.rotated(rng.randf_range(0,TAU))*speed,unit]
+	reset()
+	return true
+
+func nearby(p: Vector2,r: float) -> Array:
+	var hits := []
+	var local := p-STAGE.position
+	var lo := Vector2i(((local-Vector2.ONE*r)/CELL).floor())
+	var hi := Vector2i(((local+Vector2.ONE*r)/CELL).floor())
+	for x in range(lo.x,hi.x+1):
+		for y in range(lo.y,hi.y+1):
+			var key := Vector2i(x,y)
+			if obstacles.has(key):
+				var box: Rect2 = obstacles[key]
+				var point := p.clamp(box.position,box.end)
+				if point.distance_squared_to(p)<r*r:
+					hits.append(point)
+	return hits
+
+func resolve_tiles(b: Ball):
+	for point in nearby(b.pos,b.radius):
+		var n := b.pos.direction_to(point)
+		if n.is_zero_approx() or b.pos.distance_to(point)>=b.radius:
+			continue
+		b.pos = point-n*b.radius
+		if b.velocity.dot(n)>0:
+			wall_impact(b,n)
+			b.velocity = b.velocity.bounce(n)
+			wall_hits += 1
+			contacts.append({"point":point,"normal":-n,"tick":ticks})
+
+func _init() -> void:
+	reset()
+
+func reset() -> void:
+	arrows.clear()
+	arrow_hit_tick = -1
+	drains.clear()
+	end_tick = -1
+	winner = -1
+	finished = false
+	impacts.clear()
+	ticks = 0
+	ball_hits = 0
+	wall_hits = 0
+	contacts.clear()
+	if not spawns.is_empty():
+		balls.clear()
+		for entry in spawns:
+			var unit = entry[2]
+			var b := Ball.new(entry[0],entry[1])
+			b.stats = rules[unit.get("kind","test")]
+			b.stand = unit.get("kind","test")=="test"
+			b.trident = unit.get("kind","test")=="trident"
+			b.bow = unit.get("kind","test")=="bow"
+			for key in unit.get("enchants",{}):
+				b.grant_enchant(key,0,int(unit.enchants[key]))
+			b.radius = b.stats.radius
+			b.sword = unit.get("kind","test")=="iron_sword"
+			b.label = unit.name
+			b.axe = unit.get("kind","test")=="diamond_axe"
+			b.max_hp = int(unit.hp)
+			b.hp = b.max_hp
+			b.team = unit.team
+			b.damage = int(unit.damage)
+			b.cooldown = unit.cd
+			balls.append(b)
+		return
+	balls.assign([
+		Ball.new(Vector2(247, 209), Vector2(276, 148)),
+		Ball.new(Vector2(1033, 223), Vector2(-252, 142)),
+		Ball.new(Vector2(340, 592), Vector2(168, -234)),
+		Ball.new(Vector2(922, 551), Vector2(-218, -198)),
+	])
+
+func step() -> void:
+	if finished:
+		return
+	ticks += 1
+	if end_tick>=0:
+		finished = ticks-end_tick>=DEATH_TICKS
+		return
+	if ticks==roundi(rules.test.timeout_seconds/STEP):
+		for stand in balls:
+			if not stand.stand or stand.hp<=0:
+				continue
+			for other in balls:
+				if other!=stand and other.hp>0:
+					other.pending = other.hp
+					other.executed = true
+			settle_damage()
+			return
+	if ticks%600==0:
+		for b in balls:
+			if b.hp<=0:
+				continue
+			if environment=="森林":
+				heal(b,200)
+			elif environment=="紫水晶洞":
+				b.enchant(ticks)
+	impacts.clear()
+	while not contacts.is_empty() and ticks - contacts.front().tick > 48:
+		contacts.pop_front()
+	for b in balls:
+		if b.hp<=0:
+			continue
+		if ticks % 2 == 0:
+			b.trace.append(b.pos)
+			if b.trace.size() > TRACE_LENGTH:
+				b.trace.remove_at(0)
+		if b.trident:
+			update_trident(b)
+			if b.charging or b.dashing:
+				continue
+		b.pos += b.velocity * STEP
+		if not b.recoil.is_zero_approx():
+			var shift := b.recoil.limit_length(1.5)
+			b.pos += shift
+			b.recoil -= shift
+		resolve_wall(b)
+	# Repeat constraints for simultaneous contacts close to walls.
+	for pass_index in 3:
+		for i in balls.size():
+			if balls[i].hp<=0 or balls[i].dashing:
+				continue
+			for j in range(i + 1, balls.size()):
+				if balls[j].hp<=0 or balls[j].dashing:
+					continue
+				resolve_pair(balls[i], balls[j])
+		for b in balls:
+			if b.hp<=0 or b.dashing or b.charging:
+				continue
+			if not obstacles.is_empty():
+				resolve_tiles(b)
+			resolve_wall(b)
+	for b in balls:
+		if b.hp>0 and b.dashing:
+			move_dash(b)
+	move_arrows()
+	var attacked := false
+	for b in balls:
+		if b.hp<=0:
+			continue
+		if b.burn_next==ticks and ticks<=b.burn_end:
+			b.pending += roundi(b.burn_rate)
+			b.burn_next += 120
+		attacked = attacked or b.pending>0
+	for b in balls:
+		if (b.axe or b.sword or b.bow) and b.hp>0 and aim_and_attack(b):
+			attacked = true
+	if attacked or not impacts.is_empty():
+		settle_damage()
+		for b in balls:
+			if b.charging and b.hit_tick==ticks and b.hp>0:
+				launch(b,false)
+			if b.sword and b.last_attack==ticks and b.hp>0:
+				b.attacks += 1
+				if b.attacks>=b.attacks_needed():
+					b.attacks = 0
+					b.enchant(ticks)
+
+func crit_ready(b: Ball) -> bool:
+	return b.axe and ticks-maxi(0,b.last_attack)>=roundi(b.stats.charge_seconds/STEP)
+
+func nearest_enemy(b: Ball) -> Ball:
+	var target: Ball
+	var nearest := INF
+	for candidate in balls:
+		if candidate.hp<=0 or candidate.team==b.team or (candidate.dashing and not b.trident):
+			continue
+		var distance := b.pos.distance_squared_to(candidate.pos)
+		if distance<nearest:
+			nearest = distance
+			target = candidate
+	return target
+
+func aim_and_attack(b: Ball) -> bool:
+	var target := nearest_enemy(b)
+	var nearest := b.pos.distance_squared_to(target.pos) if target else INF
+	if target==null or (not b.bow and nearest>float(b.stats.tracking)**2):
+		b.facing = -PI/4
+		b.drawing = false
+		b.draw_progress = 0
+		return false
+	# Facing is visual only. The weapon never steers or changes the contact radius.
+	b.facing = (target.pos-b.pos).angle()
+	if b.bow:
+		draw_bow(b)
+		return false
+	if nearest>b.reach()**2:
+		return false
+	if b.last_attack>=0 and ticks-b.last_attack<roundi(b.interval()/STEP):
+		return false
+	b.critical = crit_ready(b)
+	b.last_attack = ticks
+	b.impact = target.pos
+	if b.axe:
+		direct_hit(b,target,roundi(b.damage*(1+b.bonus("sharpness"))*(b.stats.critical_multiplier if b.critical else 1.0)))
+	else:
+		sweep(b)
+	return true
+
+func sweep(b: Ball):
+	b.swing_angle = b.facing
+	b.swing_range = b.reach()
+	var forward := Vector2.from_angle(b.facing)
+	var limit := cos(deg_to_rad(b.stats.arc_degrees*0.5))
+	for enemy in balls:
+		if enemy.hp<=0 or enemy.dashing or enemy.team==b.team:
+			continue
+		var offset := enemy.pos-b.pos
+		var direction := offset.normalized()
+		if offset.length()>b.swing_range or direction.dot(forward)<limit-0.000001:
+			continue
+		var direct := roundi(b.damage*(1+b.bonus("sharpness")))
+		direct_hit(b,enemy,direct)
+		push(enemy,direction*b.bonus("knockback"))
+		ignite(enemy,b.enchants.get("fire",0),b.bonus("fire"))
+
+func direct_hit(source: Ball,enemy: Ball,damage: int):
+	enemy.pending += damage
+	if damage>0 and source.hp>0 and source.bonus("mending")>0:
+		drains.append([source,enemy,damage])
+
+func ignite(enemy: Ball,level: int,dps: float,seconds:=0.0):
+	if level<=0:
+		return
+	var cfg = rules.burn
+	var duration := seconds if seconds>0 else minf(cfg.max_seconds,cfg.base_seconds+(level-1)*cfg.extra_seconds_per_level)
+	if environment=="沙漠":
+		duration *= 2
+	if environment=="下界":
+		dps *= 2
+	if enemy.burn_end<=ticks:
+		enemy.burn_next = ticks+120
+		enemy.burn_rate = dps
+	enemy.burn_end = maxi(enemy.burn_end,ticks+roundi(duration/STEP))
+	enemy.burn_rate = maxf(enemy.burn_rate,dps)
+
+func push(enemy: Ball,force: Vector2):
+	if enemy.charging or force.is_zero_approx():
+		return
+	enemy.velocity += force
+	enemy.shove = force
+	enemy.shove_until = ticks+roundi(rules.wall_impact.window_seconds/STEP)
+
+func wall_impact(b: Ball,outward: Vector2):
+	b.recoil = Vector2.ZERO
+	if ticks>b.shove_until or b.shove.dot(outward)<=0.001:
+		return
+	var cfg = rules.wall_impact
+	var speed := maxf(0,b.velocity.dot(outward))
+	b.wall_damage = mini(cfg.cap,roundi(speed*cfg.damage_per_speed))
+	b.pending += b.wall_damage
+	b.shove_until = -1
+
+func incoming(b: Ball) -> int:
+	if b.executed and b.pending>0:
+		return b.hp
+	return maxi(1,roundi(b.pending*(1-b.bonus("durability")))) if b.pending>0 else 0
+
+func heal(b: Ball,amount: float):
+	var gained := mini(b.max_hp-b.hp,roundi(amount*(2 if environment=="丛林" else 1)))
+	if gained>0:
+		b.hp += gained
+		b.heal_tick = ticks
+		b.heal_amount = gained
+
+func settle_damage():
+	# Commit all contacts together, including lethal trades.
+	# Divide effective damage proportionally across simultaneous sources.
+	var healing := {}
+	for hit in drains:
+		var source: Ball = hit[0]
+		var target: Ball = hit[1]
+		var fraction := float(hit[2])/target.pending
+		var actual := mini(target.hp,incoming(target))*fraction
+		healing[source] = healing.get(source,0.0)+actual*source.bonus("mending")
+	drains.clear()
+	var survivors := {}
+	for b in balls:
+		var before := b.hp
+		b.hp = before-incoming(b)
+		heal(b,healing.get(b,0.0))
+		b.hp = maxi(b.hp,0)
+		if b.pending>0:
+			b.previous_hp = before
+			b.pending = 0
+			b.hit_tick = ticks
+			if b.hp==0:
+				b.death_tick = ticks
+				b.trace.clear()
+		if b.hp>0:
+			survivors[b.team] = true
+	if survivors.size()<=1:
+		arrows.clear()
+		winner = -1 if survivors.is_empty() else survivors.keys()[0]
+		end_tick = ticks
+
+func resolve_wall(b: Ball) -> void:
+	for axis in 2:
+		var low := limits.position[axis] + b.radius
+		var high := limits.end[axis] - b.radius
+		var inward := 0.0
+		if b.pos[axis] <= low:
+			inward = 1.0
+		elif b.pos[axis] >= high:
+			inward = -1.0
+		else:
+			continue
+		b.pos[axis] = clampf(b.pos[axis], low, high)
+		if b.velocity[axis] * inward < 0.0:
+			var n := Vector2.ZERO
+			n[axis] = inward
+			wall_impact(b,-n)
+			b.velocity[axis] *= -1.0
+			wall_hits += 1
+			contacts.append({"point": b.pos - n * b.radius, "normal": n, "tick": ticks})
+
+func resolve_pair(a: Ball, b: Ball) -> void:
+	var offset := b.pos - a.pos
+	var reach := a.radius + b.radius
+	if offset.length_squared() > reach * reach:
+		return
+	var dist := offset.length()
+	var normal := offset / dist if dist > 0.00001 else Vector2.RIGHT
+	var share_a := 0.0 if a.charging else (1.0 if b.charging else 0.5)
+	var share_b := 0.0 if b.charging else (1.0 if a.charging else 0.5)
+	a.pos -= normal*(reach-dist)*share_a
+	b.pos += normal*(reach-dist)*share_b
+	# Equal masses, no friction. Only exchange approaching normal components.
+	var closing := (a.velocity - b.velocity).dot(normal)
+	if closing <= 0.0:
+		return
+	a.velocity -= 2*share_a*closing * normal
+	b.velocity += 2*share_b*closing * normal
+	a.shove_until = -1
+	b.shove_until = -1
+	ball_hits += 1
+	if a.team!=b.team:
+		# A contact may be solved in all three constraint passes.
+		var pair := Vector2i(balls.find(a),balls.find(b))
+		if not impacts.has(pair):
+			impacts[pair] = true
+			if not b.axe and not b.sword and not b.bow and not b.trident:
+				direct_hit(b,a,b.damage)
+			if not a.axe and not a.sword and not a.bow and not a.trident:
+				direct_hit(a,b,a.damage)
+	contacts.append({"point": a.pos + normal * a.radius, "normal": normal, "tick": ticks})
+
+
+
+func update_trident(b: Ball):
+	while not b.dash_trail.is_empty() and ticks-b.dash_trail.front().tick>=48:
+		b.dash_trail.pop_front()
+	if b.dashing:
+		return
+	if b.repeats>0:
+		if ticks>=b.repeat_tick:
+			launch(b,true)
+		return
+	var target := nearest_enemy(b)
+	if target==null:
+		return
+	b.facing = (target.pos-b.pos).angle()
+	if not b.charging and ticks-b.ready_from>=roundi(b.interval()/STEP):
+		b.charging = true
+		b.charge_tick = ticks
+		b.roam = b.velocity
+		b.velocity = Vector2.ZERO
+		b.shove_until = -1
+	if b.charging and ticks-b.charge_tick>=ceili(b.charge_time()/STEP):
+		launch(b,false)
+
+func launch(b: Ball,repeat: bool):
+	var target := nearest_enemy(b)
+	if target==null:
+		b.charging = false
+		b.dashing = false
+		b.repeats = 0
+		b.velocity = b.roam
+		b.ready_from = ticks
+		return
+	if repeat:
+		b.repeats -= 1
+		b.return_tick = ticks
+	else:
+		b.dash_speed = lerpf(b.stats.min_speed,b.stats.max_speed,b.cooldown_progress(ticks))*(1+b.bonus("impaling"))
+		b.repeats = int(b.bonus("loyalty"))
+	b.charging = false
+	b.dashing = true
+	b.dash_steps = roundi(b.stats.dash_seconds/STEP)
+	b.dash_hits.clear()
+	b.last_attack = ticks
+	b.recoil = Vector2.ZERO
+	b.facing = (target.pos-b.pos).angle()
+	var dir := Vector2.from_angle(b.facing)
+	b.velocity = dir*b.dash_speed
+
+func blocked(p: Vector2,r: float) -> bool:
+	return not limits.grow(-r).has_point(p) or not nearby(p,r).is_empty()
+
+func move_dash(b: Ball):
+	var start := b.pos
+	var delta := b.velocity*STEP
+	if ticks%2==0 or ticks==b.last_attack:
+		b.dash_trail.append({"pos":start,"tick":ticks,"dir":b.facing})
+	# At max speed a step is 12.5 px. Subdivide for higher custom speeds.
+	var limit := 1.0
+	var wall := false
+	var steps := maxi(1,ceili(delta.length()/(b.radius*0.5)))
+	for i in range(1,steps+1):
+		var end := float(i)/steps
+		if not blocked(start+delta*end,b.radius):
+			continue
+		wall = true
+		limit = float(i-1)/steps
+		for iteration in 12:
+			var mid := (limit+end)*0.5
+			if blocked(start+delta*mid,b.radius):
+				end = mid
+			else:
+				limit = mid
+		break
+	b.pos = start+delta*limit
+	b.dash_steps -= 1
+	for target in balls:
+		var id := target.get_instance_id()
+		if target.hp<=0 or target.team==b.team or b.dash_hits.has(id):
+			continue
+		var point := start if start==b.pos else Geometry2D.get_closest_point_to_segment(target.pos,start,b.pos)
+		if point.distance_to(target.pos)>b.radius+target.radius:
+			continue
+		b.dash_hits[id] = true
+		direct_hit(b,target,b.dash_damage())
+		if b.bonus("channeling")>0:
+			target.lightning_tick = ticks
+			target.lightning_pos = target.pos
+			target.pending += int(b.bonus("channeling"))
+			ignite(target,1,b.stats.fire_dps,b.stats.fire_seconds)
+	if wall:
+		wall_hits += 1
+	elif b.dash_steps>0:
+		return
+	b.dashing = false
+	b.stop_tick = ticks
+	b.velocity = b.roam
+	b.ready_from = ticks
+	b.repeat_tick = ticks+18
+
+func draw_bow(b: Ball):
+	var draw_ticks := maxi(1,roundi(b.draw_time()/STEP))
+	var ready := draw_ticks if b.last_attack<0 else b.last_attack+roundi(b.interval()/STEP)
+	var start := ready-draw_ticks
+	if ticks<start:
+		return
+	if not b.drawing:
+		b.drawing = true
+		b.draw_tick = ticks
+	b.draw_progress = clampf(float(ticks-start)/draw_ticks,0,1)
+	if ticks<ready:
+		return
+	b.last_attack = ticks
+	b.drawing = false
+	b.draw_progress = 0
+	arrows.append({"source":b,"pos":b.pos,"direction":Vector2.from_angle(b.facing),
+		"damage":roundi(b.damage*(1+b.bonus("power"))),"punch":b.bonus("punch"),
+		"level":b.enchants.get("flame",0),"dps":b.bonus("flame")})
+
+# Return the fraction of a segment at first entry, or 2 for a miss.
+static func box_entry(p: Vector2,delta: Vector2,box: Rect2) -> float:
+	var low := 0.0
+	var high := 1.0
+	for axis in 2:
+		if absf(delta[axis])<0.000001:
+			if p[axis]<box.position[axis] or p[axis]>box.end[axis]:
+				return 2.0
+			continue
+		var a := (box.position[axis]-p[axis])/delta[axis]
+		var b := (box.end[axis]-p[axis])/delta[axis]
+		low = maxf(low,minf(a,b))
+		high = minf(high,maxf(a,b))
+		if low>high:
+			return 2.0
+	return low
+
+func move_arrows():
+	for i in range(arrows.size()-1,-1,-1):
+		var shot := arrows[i]
+		var source: Ball = shot.source
+		var p: Vector2 = shot.pos
+		var direction: Vector2 = shot.direction
+		var delta: Vector2 = direction*source.stats.arrow_speed*STEP
+		var nearest := 2.0
+		for axis in 2:
+			if delta[axis]>0:
+				nearest = minf(nearest,(limits.end[axis]-p[axis])/delta[axis])
+			elif delta[axis]<0:
+				nearest = minf(nearest,(limits.position[axis]-p[axis])/delta[axis])
+		var lo := Vector2i(((p.min(p+delta)-STAGE.position)/CELL).floor())
+		var hi := Vector2i(((p.max(p+delta)-STAGE.position)/CELL).floor())
+		for x in range(lo.x,hi.x+1):
+			for y in range(lo.y,hi.y+1):
+				var cell := Vector2i(x,y)
+				if obstacles.has(cell):
+					nearest = minf(nearest,box_entry(p,delta,obstacles[cell]))
+		var target: Ball
+		for other in balls:
+			if other.team==source.team or other.hp<=0 or other.dashing:
+				continue
+			var t := Geometry2D.segment_intersects_circle(p,p+delta,other.pos,other.radius)
+			if t>=0 and t<nearest:
+				target = other
+				nearest = t
+		if nearest>1:
+			shot.pos = p+delta
+			continue
+		arrows.remove_at(i)
+		if target==null:
+			continue
+		arrow_hit_tick = ticks
+		source.bow_hits += 1
+		direct_hit(source,target,shot.damage)
+		ignite(target,shot.level,shot.dps)
+		if shot.punch>0:
+			push(target,direction*shot.punch)
+		else:
+			target.recoil += direction*source.stats.push_distance

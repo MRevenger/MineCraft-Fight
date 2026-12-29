@@ -1,0 +1,96 @@
+extends RefCounted
+
+var path := "user://fight.json"
+const Terrain = preload("res://game/terrain.gd")
+var maps := []
+const TEST := {"id":"test","kind":"test","name":"盔甲架","hp":3000,"damage":0,"cd":1.0,"speed":300}
+const AXE := {"id":"diamond_axe","kind":"diamond_axe","name":"钻石斧","hp":1000,"damage":200,"cd":2.0,"speed":100}
+const SWORD := {"id":"iron_sword","kind":"iron_sword","name":"铁剑","hp":1000,"damage":100,"cd":2.0,"speed":100}
+const BOW := {"id":"bow","kind":"bow","name":"弓","hp":1000,"damage":50,"cd":1.5,"speed":100}
+const TRIDENT := {"id":"trident","kind":"trident","name":"三叉戟","hp":1000,"damage":0,"cd":3.0,"speed":100}
+var presets := [TEST.duplicate(),AXE.duplicate(),SWORD.duplicate(),BOW.duplicate(),TRIDENT.duplicate()]
+var teams := [{"diamond_axe":2},{"iron_sword":2}]
+var writable := true
+
+func _init():
+	for i in Terrain.THEMES.size():
+		maps.append(Terrain.template(i))
+
+func load_data():
+	if not FileAccess.file_exists(path):
+		return
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not data is Dictionary or not data.get("maps") is Array or not data.get("presets") is Array or not data.get("teams") is Array:
+		writable = false
+		return
+	maps = data.maps
+	for m in maps:
+		m.environment = Terrain.environment(m)
+		m.texts = m.get("texts",[])
+	if data.get("combat_version",0)<7:
+		for i in range(8,Terrain.THEMES.size()):
+			maps.append(Terrain.template(i))
+	presets = data.presets
+	if data.get("combat_version",0)<6:
+		var trident := TRIDENT.duplicate()
+		for p in presets:
+			if p.name==trident.name:
+				trident.name = "三叉戟 · 默认"
+		presets.append(trident)
+	if data.get("combat_version",0)<5:
+		var bow := BOW.duplicate()
+		for p in presets:
+			if p.name==bow.name:
+				bow.name = "弓 · 默认"
+		presets.append(bow)
+	if data.get("combat_version",0)<4:
+		for p in presets:
+			if p.id=="diamond_axe" and p.cd==1.0:
+				p.cd = AXE.cd
+	if data.get("combat_version",0)<3:
+		var sword := SWORD.duplicate()
+		for p in presets:
+			if p.name==sword.name:
+				sword.name = "铁剑 · 默认"
+		presets.append(sword)
+	if data.get("combat_version",0)<2:
+		var axe := AXE.duplicate()
+		for p in presets:
+			if p.name==axe.name:
+				axe.name = "钻石斧 · 默认"
+		presets.append(axe)
+	teams = data.teams
+	if data.get("combat_version",0)<9:
+		for p in presets:
+			p.hp = 3000 if p.get("kind","test")=="test" else 1000
+	if data.get("combat_version",0)<8:
+		for p in presets:
+			if p.id=="test" and p.name=="Test":
+				p.name = TEST.name
+				if p.damage in [0,2] and p.speed==300 and p.cd==1:
+					p.hp = TEST.hp
+					p.damage = TEST.damage
+
+func save() -> bool:
+	if not writable:
+		return false
+	var file := FileAccess.open(path+".tmp",FileAccess.WRITE)
+	if file==null:
+		return false
+	file.store_string(JSON.stringify({"combat_version":9,"maps":maps,"presets":presets,"teams":teams}))
+	file.flush()
+	var ok := file.get_error()==OK
+	file.close()
+	return ok and DirAccess.rename_absolute(path+".tmp",path)==OK
+
+func lineup() -> Array:
+	var result := []
+	for i in teams.size():
+		for preset in presets:
+			var count := int(teams[i].get(preset.id,0))
+			for j in count:
+				var unit = preset.duplicate()
+				unit.team = i
+				result.append(unit)
+	return result
+
