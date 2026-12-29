@@ -46,6 +46,7 @@ var recording = preload("res://game/recording.gd").new()
 var frozen := false
 var slow := false
 var fraction := 0
+var intro_left := 0.5
 var rate := 4
 var end_player: AudioStreamPlayer
 var end_time := 0
@@ -86,6 +87,19 @@ func _ready() -> void:
 func _physics_process(_delta: float) -> void:
 	if frozen:
 		return
+	if intro_left>0:
+		# Hold the initial pose independently of simulation speed. When
+		# recording, count from the first captured frame, not scene loading.
+		if recording.video:
+			if recording.clock<0.5:
+				return
+			intro_left = 0
+		else:
+			intro_left -= _delta
+			if intro_left>0.000001:
+				return
+			intro_left = 0
+		Sfx.play(self,Sfx.START,-11,1.18)
 	fraction += 1 if slow else rate
 	while fraction >= 4:
 		fraction -= 4

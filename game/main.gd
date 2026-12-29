@@ -573,7 +573,6 @@ func fight():
 	arena.recording.fps = movie_fps
 	page.add_child(arena)
 	arena.battle_over.connect(finish_battle)
-	Sfx.play(arena,Sfx.START,-11,1.18)
 
 func finish_battle(winner: int):
 	screen = "ending"

@@ -1,7 +1,7 @@
 {
   "burn": {"base_seconds": 2, "extra_seconds_per_level": 1, "max_seconds": 5},
   "wall_impact": {"window_seconds": 1, "damage_per_speed": 0.75, "cap": 300},
-  "test": {"timeout_seconds": 30, "radius": 88, "enchants": {
+  "test": {"timeout_seconds": 30, "radius": 66, "enchants": {
     "durability": {"max": 4, "bonus": 0.2}, "mending": {"max": 5, "bonus": 0.1}
   }},
   "trident": {

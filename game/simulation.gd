@@ -664,9 +664,45 @@ func move_dash(b: Ball):
 		return
 	b.dashing = false
 	b.stop_tick = ticks
-	b.velocity = b.roam
+	leave_dash(b,wall)
 	b.ready_from = ticks
 	b.repeat_tick = ticks+18
+
+func clear_exit(b: Ball,p: Vector2) -> bool:
+	for other in balls:
+		if other==b or other.hp<=0 or other.dashing:
+			continue
+		if p.distance_squared_to(other.pos)<(b.radius+other.radius+1.0)**2:
+			return false
+	return true
+
+func leave_dash(b: Ball,wall: bool):
+	# A dash ignores bodies. Restore solid contact only where the full
+	# circle fits, so the pair solver cannot repeatedly push it into a wall.
+	var back := -b.velocity.normalized()
+	var speed := b.roam.length()
+	b.velocity = back*speed if wall else b.roam
+	if clear_exit(b,b.pos):
+		return
+	# Search from the impact point, preferring the incoming path. Stop
+	# each ray at the first solid tile, including the stepped circular rim.
+	var rays: Array[Vector2] = [back]
+	for i in range(1,17):
+		rays.append(back.rotated(PI*i/16))
+		if i<16:
+			rays.append(back.rotated(-PI*i/16))
+	for distance in range(2,ceili(limits.size.length()),2):
+		for i in range(rays.size()-1,-1,-1):
+			if blocked(b.pos+rays[i]*distance,b.radius):
+				rays.remove_at(i)
+		if rays.is_empty():
+			return
+		for dir in rays:
+			var p := b.pos+dir*distance
+			if clear_exit(b,p):
+				b.pos = p
+				b.velocity = dir*speed
+				return
 
 func draw_bow(b: Ball):
 	var draw_ticks := maxi(1,roundi(b.draw_time()/STEP))
