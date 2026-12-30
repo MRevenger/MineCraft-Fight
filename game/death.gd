@@ -19,7 +19,13 @@ static func paint(target: Node2D, transform: Transform2D, texture: Texture2D, b:
 		var angle := side*PI*0.5*fall*fall
 		var scale_xy := Vector2(1.0,1.0-0.32*fall)
 		target.draw_set_transform_matrix(transform*Transform2D(angle,scale_xy,0,pivot))
-		target.draw_texture_rect(texture,Rect2(-b.radius,-1.78*b.radius,b.radius*2,b.radius*2),false,Color(3.4,0.27,0.27))
+		var tint := Color(3.4,0.27,0.27)
+		if b.cart:
+			var body := Transform2D(b.facing,Vector2.ONE*(b.radius/22.0),0,b.pos-pivot)
+			target.draw_set_transform_matrix(transform*Transform2D(angle,scale_xy,0,pivot)*body)
+			preload("res://game/arena-effects.gd").cartBody(target,tint)
+		else:
+			target.draw_texture_rect(texture,Rect2(-b.radius,-1.78*b.radius,b.radius*2,b.radius*2),false,tint)
 		target.draw_set_transform_matrix(transform)
 		return
 	var center := pivot+Vector2(side*b.radius*0.55,0)

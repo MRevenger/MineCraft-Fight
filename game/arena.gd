@@ -253,7 +253,16 @@ func _draw() -> void:
 	draw_set_transform_matrix(get_arena_transform())
 	for b in sim.balls:
 		var p := b.pos.round()
+		# Fit the opaque corners to the body radius, including the rotated tips.
 		var size := Vector2.ONE * b.radius * 2
+		if b.trident or b.sword:
+			size /= sqrt(2.0)
+		elif b.axe:
+			size /= 1.15244
+		elif b.bow:
+			size /= 1.33 if b.drawing else 1.25
+		elif b.stand:
+			size /= 1.11803
 		if b.hp==0:
 			var icon = Effects.CART if b.cart else TRIDENT if b.trident else BOW if b.bow else (SWORD if b.sword else (AXE if b.axe else TEST))
 			Death.paint(self,get_arena_transform(),icon,b,sim.ticks-b.death_tick)
@@ -264,12 +273,12 @@ func _draw() -> void:
 			elif b.trident:
 				draw_current(b)
 				draw_set_transform_matrix(get_arena_transform()*Transform2D(b.facing+PI/4,p))
-				draw_texture_rect(TRIDENT,Rect2(-size*0.73,size*1.46),false,Color.WHITE if sim.ticks-b.hit_tick>=15 else tint)
+				draw_texture_rect(TRIDENT,Rect2(-size/2,size),false,Color.WHITE if sim.ticks-b.hit_tick>=15 else tint)
 				draw_set_transform_matrix(get_arena_transform())
 			elif b.bow:
 				var texture = PULL[mini(2,int(b.draw_progress*3))] if b.drawing else BOW
 				draw_set_transform_matrix(get_arena_transform()*Transform2D(b.facing+3*PI/4,p))
-				draw_texture_rect(texture,Rect2(-size*0.66,size*1.32),false,Color.WHITE if sim.ticks-b.hit_tick>=15 else tint)
+				draw_texture_rect(texture,Rect2(-size/2,size),false,Color.WHITE if sim.ticks-b.hit_tick>=15 else tint)
 				draw_set_transform_matrix(get_arena_transform())
 			elif b.axe or b.sword:
 				var age := sim.ticks-b.last_attack
@@ -277,7 +286,7 @@ func _draw() -> void:
 				if b.last_attack>=0 and age<20:
 					swing = deg_to_rad(b.stats.swing_degrees)*minf(age/8.0,(20-age)/12.0)
 				draw_set_transform_matrix(get_arena_transform()*Transform2D(b.facing+PI/4+swing,p))
-				draw_texture_rect(SWORD if b.sword else AXE,Rect2(-size*0.65,size*1.3),false,Color.WHITE if sim.ticks-b.hit_tick>=15 else tint)
+				draw_texture_rect(SWORD if b.sword else AXE,Rect2(-size/2,size),false,Color.WHITE if sim.ticks-b.hit_tick>=15 else tint)
 				draw_set_transform_matrix(get_arena_transform())
 			else:
 				draw_texture_rect(TEST, Rect2(p-size/2,size), false, tint)

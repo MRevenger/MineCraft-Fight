@@ -14,6 +14,9 @@ var limits := FIELD
 const COLORS := [Color("ff5555"),Color("559cff"),Color("55ef78"),Color("ffdc42"),Color("d57aff")]
 
 class Ball:
+	func cartHalfSize() -> Vector2:
+		return Vector2(radius,radius*9.0/11.0)
+
 	var cart := false
 	var cartContacts := {}
 	var impactTick := -1000
@@ -283,6 +286,38 @@ func nearby(p: Vector2,r: float) -> Array:
 					hits.append(point)
 	return hits
 
+func resolveCartTiles(b: Ball):
+	var half := b.cartHalfSize()
+	var r := half.length()
+	var offset := b.pos-STAGE.position
+	var lo := Vector2i(((offset-Vector2.ONE*r)/CELL).floor())
+	var hi := Vector2i(((offset+Vector2.ONE*r)/CELL).floor())
+	for x in range(lo.x,hi.x+1):
+		for y in range(lo.y,hi.y+1):
+			var key := Vector2i(x,y)
+			if not obstacles.has(key):
+				continue
+			var tile: Rect2 = obstacles[key]
+			var diff := b.pos-tile.get_center()
+			var depth := INF
+			var normal := Vector2.ZERO
+			var forward := Vector2.from_angle(b.facing)
+			for axis: Vector2 in [Vector2.RIGHT,Vector2.DOWN,forward,forward.orthogonal()]:
+				var span := half.dot(axis.rotated(-b.facing).abs())+tile.size.dot(axis.abs())*0.5
+				var overlap := span-absf(diff.dot(axis))
+				if overlap<depth:
+					depth = overlap
+					normal = axis*signf(diff.dot(axis))
+			if depth<=0 or normal.is_zero_approx():
+				continue
+			b.pos += normal*depth
+			if b.velocity.dot(normal)<0:
+				wall_impact(b,-normal)
+				b.velocity = b.velocity.bounce(normal)
+				b.facing = b.velocity.angle()
+				wall_hits += 1
+				contacts.append({"point":b.pos.clamp(tile.position,tile.end),"normal":normal,"tick":ticks})
+
 func resolve_tiles(b: Ball):
 	for point in nearby(b.pos,b.radius):
 		var n := b.pos.direction_to(point)
@@ -449,6 +484,62 @@ func step() -> void:
 					b.attacks = 0
 					b.enchant(ticks)
 
+# Sweep a disk against the cart in local coordinates. The expanded box
+# consists of two strips and four rounded corners.
+static func cartTouches(cart: Ball,start: Vector2,finish: Vector2,r: float) -> bool:
+	var half := cart.cartHalfSize()
+	var a := start.rotated(-cart.facing)
+	var z := finish.rotated(-cart.facing)
+	if (a.abs()-half).max(Vector2.ZERO).length_squared()<=r*r:
+		return true
+	if a==z:
+		return false
+	for pad in [Vector2(r,0),Vector2(0,r)]:
+		if box_entry(a,z-a,Rect2(-half-pad,(half+pad)*2))<=1:
+			return true
+	for signXY in [Vector2.ONE,Vector2(-1,1),Vector2(1,-1),-Vector2.ONE]:
+		var corner: Vector2 = half*signXY
+		if Geometry2D.get_closest_point_to_segment(corner,a,z).distance_squared_to(corner)<=r*r:
+			return true
+	return false
+
+# Both carts move during a step. Their projections must overlap on
+# all four box axes at the same time.
+static func cartsTouch(a: Ball,b: Ball,start: Vector2,finish: Vector2) -> bool:
+	var x := Vector2.from_angle(a.facing)
+	var y := Vector2.from_angle(b.facing)
+	var lo := 0.0
+	var hi := 1.0
+	for axis: Vector2 in [x,x.orthogonal(),y,y.orthogonal()]:
+		var reach := a.cartHalfSize().dot(axis.rotated(-a.facing).abs())+b.cartHalfSize().dot(axis.rotated(-b.facing).abs())
+		var p := start.dot(axis)
+		var v := (finish-start).dot(axis)
+		if absf(v)<0.000001:
+			if absf(p)>reach:
+				return false
+			continue
+		var u := (-reach-p)/v
+		var w := (reach-p)/v
+		lo = maxf(lo,minf(u,w))
+		hi = minf(hi,maxf(u,w))
+		if lo>hi:
+			return false
+	return true
+
+static func cartContact(cart: Ball,enemy: Ball,start: Vector2,finish: Vector2) -> bool:
+	if enemy.cart:
+		return cartsTouch(cart,enemy,start,finish)
+	return cartTouches(cart,start,finish,enemy.radius)
+
+static func cartImpulse(enemy: Ball,force: Vector2):
+	# Transfer momentum without arming an enchanted wall impact.
+	if enemy.charging:
+		enemy.roam += force
+	else:
+		enemy.velocity += force
+		if enemy.cart:
+			enemy.velocity = enemy.velocity.limit_length(enemy.stats.speedLimit)
+
 # Only the track and solid tiles deflect a cart. Sweep both bodies in
 # relative coordinates to catch crossings between two physics frames.
 func moveCarts():
@@ -464,10 +555,11 @@ func moveCarts():
 			var shift := cart.recoil.limit_length(1.5/steps)
 			cart.recoil -= shift
 			cart.pos += cart.velocity*(STEP/steps)+shift
-			resolve_wall(cart)
-			resolve_tiles(cart)
 			if not cart.velocity.is_zero_approx():
 				cart.facing = cart.velocity.angle()
+			resolve_wall(cart)
+			resolveCartTiles(cart)
+		var impulses := {}
 		for cart in carts:
 			if cart.hp<=0 or cart.stunned(ticks):
 				continue
@@ -481,21 +573,26 @@ func moveCarts():
 					toPos = enemy.previousPos.lerp(enemy.pos,float(i+1)/steps)
 				var start := cart.previousPos-fromPos
 				var finish := cart.pos-toPos
-				var distance := cart.radius+enemy.radius
 				var id := enemy.get_instance_id()
-				var closest := start if start==finish else Geometry2D.get_closest_point_to_segment(Vector2.ZERO,start,finish)
-				if not cart.cartContacts.has(id) and closest.length_squared()<=distance*distance:
+				var reach := cart.cartHalfSize().length()+(enemy.cartHalfSize().length() if enemy.cart else enemy.radius)
+				if finish.length_squared()>(reach+start.distance_to(finish))**2:
+					cart.cartContacts.erase(id)
+					continue
+				if not cart.cartContacts.has(id) and cartContact(cart,enemy,start,finish):
 					var speed := minf(cart.velocity.length(),cart.stats.speedLimit)
 					if speed>0:
 						direct_hit(cart,enemy,roundi(speed*cart.stats.damageRatio))
+						impulses[enemy] = impulses.get(enemy,Vector2.ZERO)+cart.velocity*cart.stats.impactVelocityRatio
 						cart.velocity = cart.velocity.normalized()*minf(cart.stats.speedLimit,speed*(1.0+cart.stats.speedGain))
 						cart.impactPoint = cart.pos
 						cart.impactTick = ticks
 						cart.cartContacts[id] = true
 						if cart.enchants.has("fortune"):
 							enemy.stun(ticks,roundi(cart.bonus("fortune")/STEP))
-				if finish.length_squared()>distance*distance:
+				if cart.cartContacts.has(id) and not cartContact(cart,enemy,finish,finish):
 					cart.cartContacts.erase(id)
+		for target in impulses:
+			cartImpulse(target,impulses[target])
 
 func crit_ready(b: Ball) -> bool:
 	return b.axe and ticks-maxi(0,b.last_attack)>=roundi(b.stats.charge_seconds/STEP)
@@ -639,8 +736,12 @@ func settle_damage():
 
 func resolve_wall(b: Ball) -> void:
 	for axis in 2:
-		var low := limits.position[axis] + b.radius
-		var high := limits.end[axis] - b.radius
+		var extent := b.radius
+		if b.cart:
+			var axisDir := Vector2.RIGHT if axis==0 else Vector2.DOWN
+			extent = b.cartHalfSize().dot(axisDir.rotated(-b.facing).abs())
+		var low := limits.position[axis] + extent
+		var high := limits.end[axis] - extent
 		var inward := 0.0
 		if b.pos[axis] <= low:
 			inward = 1.0
@@ -654,8 +755,10 @@ func resolve_wall(b: Ball) -> void:
 			n[axis] = inward
 			wall_impact(b,-n)
 			b.velocity[axis] *= -1.0
+			if b.cart:
+				b.facing = b.velocity.angle()
 			wall_hits += 1
-			contacts.append({"point": b.pos - n * b.radius, "normal": n, "tick": ticks})
+			contacts.append({"point": b.pos - n * extent, "normal": n, "tick": ticks})
 
 func resolve_pair(a: Ball, b: Ball) -> void:
 	var offset := b.pos - a.pos
@@ -773,7 +876,10 @@ func move_dash(b: Ball):
 		if target.hp<=0 or target.team==b.team or b.dash_hits.has(id):
 			continue
 		var point := start if start==b.pos else Geometry2D.get_closest_point_to_segment(target.pos,start,b.pos)
-		if point.distance_to(target.pos)>b.radius+target.radius:
+		if target.cart:
+			if not cartTouches(target,start-target.pos,b.pos-target.pos,b.radius):
+				continue
+		elif point.distance_to(target.pos)>b.radius+target.radius:
 			continue
 		b.dash_hits[id] = true
 		direct_hit(b,target,b.dash_damage())
@@ -888,7 +994,12 @@ func move_arrows():
 		for other in balls:
 			if other.team==source.team or other.hp<=0 or other.dashing:
 				continue
-			var t := Geometry2D.segment_intersects_circle(p,p+delta,other.pos,other.radius)
+			var t: float
+			if other.cart:
+				var half := other.cartHalfSize()
+				t = box_entry((p-other.pos).rotated(-other.facing),delta.rotated(-other.facing),Rect2(-half,half*2))
+			else:
+				t = Geometry2D.segment_intersects_circle(p,p+delta,other.pos,other.radius)
 			if t>=0 and t<nearest:
 				target = other
 				nearest = t

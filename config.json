@@ -2,7 +2,7 @@
   "burn": {"base_seconds": 2, "extra_seconds_per_level": 1, "max_seconds": 5},
   "wall_impact": {"window_seconds": 1, "damage_per_speed": 0.75, "cap": 300},
   "minecart": {
-    "radius": 22, "speedGain": 0.10, "speedLimit": 9999, "damageRatio": 0.5,
+    "radius": 22, "speedGain": 0.10, "speedLimit": 9999, "damageRatio": 0.5, "impactVelocityRatio": 0.25,
     "enchants": {
       "durability": {"max": 4, "weight": 60, "bonus": 0.2},
       "mending": {"max": 5, "weight": 39, "bonus": 0.1},

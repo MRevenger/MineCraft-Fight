@@ -2,7 +2,7 @@ extends RefCounted
 
 const LANTERN = preload("res://art/mc/lantern.png")
 const SOUL = preload("res://art/mc/soul_lantern.png")
-const CART = preload("res://art/mc/minecart.png")
+const CART = preload("res://art/mc/minecart-entity.png")
 const RAIL = preload("res://art/mc/rail.png")
 const COLORS := {
 	"洞穴":"ffb457","下界":"ff572e","末地":"cd89ff","紫水晶洞":"e395ff",
@@ -66,22 +66,51 @@ static func atmosphere(view):
 			light(view,pos,16,Color(tint,alpha*0.48))
 		view.draw_rect(Rect2(pos.round(),Vector2.ONE*(2+i%3)),Color(tint,alpha))
 
+# Orthographic projection of the open tub. Local +X is the nose.
+static func face(view,vertices: Array,uv: Rect2,color: Color):
+	var points := PackedVector2Array()
+	for v: Vector3 in vertices:
+		points.append(Vector2(v.x,v.y*0.8-v.z*0.6))
+	var a := uv.position/CART.get_size()
+	var z := uv.end/CART.get_size()
+	view.draw_polygon(points,PackedColorArray([color]),PackedVector2Array([a,Vector2(z.x,a.y),z,Vector2(a.x,z.y)]),CART)
+
+static func cartBody(view,tint: Color):
+	var upper := []
+	var inner := []
+	var base := []
+	var floorRing := []
+	for corner: Vector2 in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]:
+		upper.append(Vector3(22*corner.x,15*corner.y,10))
+		inner.append(Vector3(19*corner.x,12*corner.y,10))
+		base.append(Vector3(22*corner.x,15*corner.y,-10))
+		floorRing.append(Vector3(19*corner.x,12*corner.y,-6))
+	face(view,floorRing,Rect2(2,12,20,16),tint*Color(0.68,0.68,0.72))
+	for i in 4:
+		var j := (i+1)%4
+		face(view,[inner[i],inner[j],floorRing[j],floorRing[i]],Rect2(2,2,16,8),tint*Color(0.74,0.74,0.78))
+	face(view,[upper[3],upper[2],base[2],base[3]],Rect2(2,2,16,8),tint)
+	for i in 4:
+		var j := (i+1)%4
+		var shade := 1.0 if i<2 else 0.73
+		face(view,[upper[i],upper[j],inner[j],inner[i]],Rect2(2,0,16,2),tint*Color(shade,shade,shade))
+	view.draw_rect(Rect2(19,-6,3,7),Color("ffce65"))
+
 static func drawCart(view,b,transform: Transform2D,tint: Color):
 	var speed: float = b.velocity.length()
-	var p: Vector2 = b.pos.round()
-	view.draw_set_transform_matrix(transform*Transform2D(b.facing+PI/2,p))
-	view.draw_texture_rect(RAIL,Rect2(-15,-39,30,78),false)
-	view.draw_set_transform_matrix(transform*Transform2D(b.facing,p))
+	var p: Vector2 = b.pos
+	var scaleXY: Vector2 = Vector2.ONE*(b.radius/22.0)
+	view.draw_set_transform_matrix(transform*Transform2D(b.facing+PI/2,scaleXY,0,p))
+	view.draw_texture_rect(RAIL,Rect2(-15,-29,30,58),false)
+	view.draw_set_transform_matrix(transform*Transform2D(b.facing,scaleXY,0,p))
 	if not b.stunned(view.sim.ticks) and speed>0:
 		var strength := clampf(speed/450.0,0.15,1.0)
 		for i in 8:
 			var t := fposmod(view.sim.ticks*0.025+i*0.381,1)
 			var q := Vector2(-18-(22+34*strength)*t,(1 if i%2 else -1)*(9+t*(i+4)))
 			view.draw_rect(Rect2(q.round(),Vector2(3+strength*5,3)),Color(1,0.57+0.39*t,0.15,(1-t)*0.92))
-	view.draw_rect(Rect2(24,-5,6,10),Color("ffce65"))
-	light(view,Vector2(28,0),29,Color("ffbd506c"))
-	view.draw_set_transform_matrix(transform*Transform2D(b.facing+PI/4,p))
-	view.draw_texture_rect(CART,Rect2(-26,-26,52,52),false,tint)
+	cartBody(view,tint)
+	light(view,Vector2(22,-3),19,Color("ffbd506c"))
 	view.draw_set_transform_matrix(transform)
 
 static func drawStatusFx(view,b):
