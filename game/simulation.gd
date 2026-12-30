@@ -18,6 +18,7 @@ class Ball:
 		return Vector2(radius,radius*9.0/11.0)
 
 	var cart := false
+	var speedGain := 0.0
 	var cartContacts := {}
 	var impactTick := -1000
 	var impactPoint := Vector2.ZERO
@@ -382,6 +383,7 @@ func reset() -> bool:
 			b.skillReadyTick = maxi(1,roundi(b.cooldown/STEP))
 			b.cart = unit.get("kind","test")=="minecart"
 			if b.cart:
+				b.speedGain = unit.get("speedGain",b.stats.speedGain)
 				b.velocity = b.velocity.limit_length(b.stats.speedLimit)
 				b.facing = b.velocity.angle()
 				carts.append(b)
@@ -583,7 +585,7 @@ func moveCarts():
 					if speed>0:
 						direct_hit(cart,enemy,roundi(speed*cart.stats.damageRatio))
 						impulses[enemy] = impulses.get(enemy,Vector2.ZERO)+cart.velocity*cart.stats.impactVelocityRatio
-						cart.velocity = cart.velocity.normalized()*minf(cart.stats.speedLimit,speed*(1.0+cart.stats.speedGain))
+						cart.velocity = cart.velocity.normalized()*minf(cart.stats.speedLimit,speed*(1.0+cart.speedGain))
 						cart.impactPoint = cart.pos
 						cart.impactTick = ticks
 						cart.cartContacts[id] = true

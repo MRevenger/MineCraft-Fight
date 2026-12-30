@@ -485,11 +485,6 @@ func draw_bar(start: Vector2, fraction: float, tint: Color):
 		draw_texture_rect_region(CHARGE,Rect2(start,Vector2(amount*4,12)),Rect2(0,0,amount,4),tint)
 
 func draw_skills(b: Simulation.Ball):
-	if b.cart:
-		var p := screen_point(b.pos)+Vector2(0,b.radius*camera_zoom+23)
-		var speedText := "%d 码/s" % roundi(b.velocity.length())
-		draw_string_outline(font,p-Vector2(64,0),speedText,HORIZONTAL_ALIGNMENT_CENTER,128,15,4,Color("090e17"))
-		draw_string(font,p-Vector2(64,0),speedText,HORIZONTAL_ALIGNMENT_CENTER,128,15,Color("ffdc86"))
 	if b.stand:
 		var point := screen_point(b.pos)+Vector2(-33,b.radius*camera_zoom+22)
 		label(point.x,point.y,"%.1f s" % maxf(0,(b.skillReadyTick-maxi(sim.ticks,b.stunUntil))*Simulation.STEP),AMBER,16)
@@ -518,7 +513,7 @@ func draw_enchants(b: Simulation.Ball,p: Vector2,radius: float):
 	var gap := maxf(radius+14,38)
 	var origin := Vector2(clampf(p.x+gap if right else p.x-gap-134,2,1144),clampf(p.y-22,3,797-height))
 	if b.cart:
-		var bottom := p.y+radius+43
+		var bottom := p.y+radius+18
 		origin = Vector2(clampf(p.x-67,3,1143),bottom if bottom+height<=797 else maxf(3,p.y-radius-height-47))
 	elif b.trident and not b.dash_trail.is_empty():
 		var below := p.y+radius+30

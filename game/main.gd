@@ -368,7 +368,7 @@ func presets(index=-1,via_setup=false,template=0):
 		text(Rect2(714,140,392,52),"矿车" if cart else "三叉戟" if trident else "弓" if bow else ("铁剑" if sword else ("钻石斧" if axe else "盔甲架")),26,Color.WHITE,0)
 	if cart:
 		var stats = Simulation.rules.minecart
-		text(Rect2(714,195,490,40),"穿透撞击    命中加速 %d%%    速度上限 %d" % [roundi(stats.speedGain*100),stats.speedLimit],18,GOLD,0)
+		text(Rect2(714,195,490,40),"穿透撞击    伤害 = %s    速度上限 %d" % [damage_label(model),stats.speedLimit],18,GOLD,0)
 	elif trident:
 		var stats = Simulation.rules.trident
 		text(Rect2(714,195,490,40),"蓄力 %.1f 秒    冲刺速度 %d–%d    受伤提前冲刺" % [stats.charge_seconds,stats.min_speed,stats.max_speed],18,GOLD,0)
@@ -382,11 +382,14 @@ func presets(index=-1,via_setup=false,template=0):
 	var fields = []
 	for i in 5:
 		var y = 246+i*68
-		text(Rect2(610,y,205,48),["预设名称","生命值","伤害","撞击条件" if cart else "蓄力间隔（秒）" if trident else "攻击间隔（秒）" if axe or sword or bow or trident else "技能 CD（秒）","初始速度（码/秒）" if cart else "速度（像素/秒）"][i],21,SOFT,0)
+		text(Rect2(610,y,205,48),["预设名称","生命值","移速增加（%）" if cart else "伤害","撞击条件" if cart else "蓄力间隔（秒）" if trident else "攻击间隔（秒）" if axe or sword or bow or trident else "技能 CD（秒）","初始速度（码/秒）" if cart else "速度（像素/秒）"][i],21,SOFT,0)
 		var spec = [["name"],["hp",1,9999,1],["damage",0,9999,1],["cd",0.1,999,0.1],["speed",10,Simulation.rules.minecart.speedLimit if cart else 800,1]][i]
 		var r = Rect2(826,y,306,49)
-		if cart and i in [2,3]:
-			text(r,damage_label(model) if i==2 else "穿过敌人时触发",20,GOLD,0)
+		if cart and i==2:
+			fields.append(spin(r,model.get("speedGain",Simulation.rules.minecart.speedGain)*100,0,9999,0.1))
+			continue
+		if cart and i==3:
+			text(r,"穿过敌人时触发",20,GOLD,0)
 			fields.append(null)
 			continue
 		if trident and i==2:
@@ -414,7 +417,9 @@ func presets(index=-1,via_setup=false,template=0):
 			db.presets.append(model)
 		model.name = title
 		model.hp = int(fields[1].value)
-		if not trident and not cart:
+		if cart:
+			model.speedGain = fields[2].value/100.0
+		elif not trident:
 			model.damage = int(fields[2].value)
 		if not cart:
 			model.cd = fields[3].value
@@ -497,7 +502,7 @@ func setup():
 		panel(Rect2(0,0,620,68),Color("222222aa"),row)
 		picture(Rect2(13,8,52,52),icon_for(p),row)
 		text(Rect2(80,0,318,38),p.name,21,Color.WHITE,0,row)
-		text(Rect2(80,34,318,29),"HP %d    伤害 %s    移速 %d" % [p.hp,damage_label(p),p.speed] if p.get("kind","")=="minecart" else "HP %d    伤害 %s    CD %.1fs" % [p.hp,damage_label(p),p.cd],16,SOFT,0,row)
+		text(Rect2(80,34,318,29),"HP %d    加速 %s%%    初速 %d" % [p.hp,str(snappedf(p.get("speedGain",Simulation.rules.minecart.speedGain)*100,0.1)),p.speed] if p.get("kind","")=="minecart" else "HP %d    伤害 %s    CD %.1fs" % [p.hp,damage_label(p),p.cd],16,SOFT,0,row)
 		var qty = text(Rect2(475,8,70,52),str(int(db.teams[team].get(p.id,0))),23,Color.WHITE,1,row)
 		counts.append(qty)
 		for delta in [-1,1]:
