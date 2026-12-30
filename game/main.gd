@@ -198,7 +198,7 @@ func home():
 	button(Rect2(350,516,580,62),"设置",settings,page,26)
 	button(Rect2(350,598,284,56),"地图编辑器",func(): edit(-1))
 	button(Rect2(646,598,284,56),"退出游戏",get_tree().quit)
-	text(Rect2(18,748,500,44),"MineCraft Fight   0.2",19,Color.WHITE,0)
+	text(Rect2(18,748,500,44),"MineCraft Fight   DEV",19,Color.WHITE,0)
 	if not db.writable:
 		text(Rect2(120,660,1040,50),"存档无法读取，当前为只读模式",21,GOLD)
 
@@ -298,11 +298,15 @@ func edit(index):
 	)
 
 func damage_label(p) -> String:
+	if p.get("kind","test")=="minecart":
+		return "移速 × %.1f" % Simulation.rules.minecart.damageRatio
 	if p.get("kind","test")=="trident":
 		return "%d–%d" % [Simulation.rules.trident.min_damage,Simulation.rules.trident.max_damage]
 	return str(int(p.damage))
 
 func icon_for(p):
+	if p.get("kind","test")=="minecart":
+		return preload("res://art/mc/minecart.png")
 	if p.get("kind","test")=="trident":
 		return preload("res://art/mc/trident.png")
 	if p.get("kind","test")=="bow":
@@ -325,7 +329,10 @@ func presets(index=-1,via_setup=false,template=0):
 	if index<0 and not db.presets.is_empty():
 		index = 0
 	var is_new = index>=db.presets.size() or index<0
-	var model = [Library.TEST,Library.AXE,Library.SWORD,Library.BOW,Library.TRIDENT][int(template)].duplicate() if is_new else db.presets[index]
+	var model = [Library.TEST,Library.AXE,Library.SWORD,Library.BOW,Library.TRIDENT,Library.CART][int(template)].duplicate() if is_new else db.presets[index]
+	if is_new and int(template)==0:
+		model.cd = Simulation.rules.test.timeout_seconds
+	var cart = model.get("kind","test")=="minecart"
 	var trident = model.get("kind","test")=="trident"
 	var bow = model.get("kind","test")=="bow"
 	var initial = model.get("enchants",{}).duplicate()
@@ -354,11 +361,15 @@ func presets(index=-1,via_setup=false,template=0):
 		kind.add_item("铁剑")
 		kind.add_item("弓")
 		kind.add_item("三叉戟")
+		kind.add_item("矿车")
 		kind.select(int(template))
 		kind.item_selected.connect(func(i): presets(db.presets.size(),from_teams,i))
 	else:
-		text(Rect2(714,140,392,52),"三叉戟" if trident else "弓" if bow else ("铁剑" if sword else ("钻石斧" if axe else "盔甲架")),26,Color.WHITE,0)
-	if trident:
+		text(Rect2(714,140,392,52),"矿车" if cart else "三叉戟" if trident else "弓" if bow else ("铁剑" if sword else ("钻石斧" if axe else "盔甲架")),26,Color.WHITE,0)
+	if cart:
+		var stats = Simulation.rules.minecart
+		text(Rect2(714,195,490,40),"穿透撞击    命中加速 %d%%    速度上限 %d" % [roundi(stats.speedGain*100),stats.speedLimit],18,GOLD,0)
+	elif trident:
 		var stats = Simulation.rules.trident
 		text(Rect2(714,195,490,40),"蓄力 %.1f 秒    冲刺速度 %d–%d    受伤提前冲刺" % [stats.charge_seconds,stats.min_speed,stats.max_speed],18,GOLD,0)
 	elif bow:
@@ -371,15 +382,19 @@ func presets(index=-1,via_setup=false,template=0):
 	var fields = []
 	for i in 5:
 		var y = 246+i*68
-		text(Rect2(610,y,205,48),["预设名称","生命值","伤害","蓄力间隔（秒）" if trident else "攻击间隔（秒）" if axe or sword or bow or trident else "技能 CD（秒）","速度（像素/秒）"][i],21,SOFT,0)
-		var spec = [["name"],["hp",1,9999,1],["damage",0,9999,1],["cd",0.1 if axe or sword or bow or trident else 0,999,0.1],["speed",10,800,1]][i]
+		text(Rect2(610,y,205,48),["预设名称","生命值","伤害","撞击条件" if cart else "蓄力间隔（秒）" if trident else "攻击间隔（秒）" if axe or sword or bow or trident else "技能 CD（秒）","初始速度（码/秒）" if cart else "速度（像素/秒）"][i],21,SOFT,0)
+		var spec = [["name"],["hp",1,9999,1],["damage",0,9999,1],["cd",0.1,999,0.1],["speed",10,Simulation.rules.minecart.speedLimit if cart else 800,1]][i]
 		var r = Rect2(826,y,306,49)
+		if cart and i in [2,3]:
+			text(r,damage_label(model) if i==2 else "穿过敌人时触发",20,GOLD,0)
+			fields.append(null)
+			continue
 		if trident and i==2:
 			text(r,damage_label(model)+"  随冲刺速度变化",20,GOLD,0)
 			fields.append(null)
 			continue
 		fields.append(field(r,model.name) if i==0 else spin(r,model[spec[0]],spec[1],spec[2],spec[3]))
-	if axe or sword or bow or trident:
+	if axe or sword or bow or trident or cart:
 		button(Rect2(610,591,206,48),"初始附魔",func(): enchant_picker(model.kind,initial))
 	var note = text(Rect2(826,591,306,48),"",19,GOLD)
 	button(Rect2(314,702,318,56),"保存预设",func():
@@ -399,9 +414,10 @@ func presets(index=-1,via_setup=false,template=0):
 			db.presets.append(model)
 		model.name = title
 		model.hp = int(fields[1].value)
-		if not trident:
+		if not trident and not cart:
 			model.damage = int(fields[2].value)
-		model.cd = fields[3].value
+		if not cart:
+			model.cd = fields[3].value
 		model.speed = fields[4].value
 		model.enchants = initial
 		if from_teams and is_new:
@@ -481,7 +497,7 @@ func setup():
 		panel(Rect2(0,0,620,68),Color("222222aa"),row)
 		picture(Rect2(13,8,52,52),icon_for(p),row)
 		text(Rect2(80,0,318,38),p.name,21,Color.WHITE,0,row)
-		text(Rect2(80,34,318,29),"HP %d    伤害 %s    CD %.1fs" % [p.hp,damage_label(p),p.cd],16,SOFT,0,row)
+		text(Rect2(80,34,318,29),"HP %d    伤害 %s    移速 %d" % [p.hp,damage_label(p),p.speed] if p.get("kind","")=="minecart" else "HP %d    伤害 %s    CD %.1fs" % [p.hp,damage_label(p),p.cd],16,SOFT,0,row)
 		var qty = text(Rect2(475,8,70,52),str(int(db.teams[team].get(p.id,0))),23,Color.WHITE,1,row)
 		counts.append(qty)
 		for delta in [-1,1]:
@@ -536,7 +552,7 @@ func picker():
 		var term = q.strip_edges().to_lower()
 		for p in db.presets:
 			var kind = p.get("kind","test")
-			var role = {"test":"盔甲架","diamond_axe":"钻石斧","iron_sword":"铁剑","bow":"弓","trident":"三叉戟"}[kind]
+			var role = {"test":"盔甲架","diamond_axe":"钻石斧","iron_sword":"铁剑","bow":"弓","trident":"三叉戟","minecart":"矿车"}[kind]
 			if term!="" and not (role+kind+p.name).to_lower().contains(term):
 				continue
 			var display = role if p.name==role else p.name+" · "+role

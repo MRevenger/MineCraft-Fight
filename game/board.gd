@@ -67,6 +67,15 @@ static func paint(target: CanvasItem, map: Dictionary, rect: Rect2):
 			if inside and map.walls.has(key):
 				walls[grid] = map.walls[key]
 	for grid in walls:
+		var corner := rect.position+Vector2(grid)*cell
+		for dir in [Vector2i.DOWN,Vector2i.RIGHT]:
+			if walls.has(grid+dir):
+				continue
+			for i in 3:
+				var band := cell*(Vector2(1.0,0.12) if dir==Vector2i.DOWN else Vector2(0.08,1.0))
+				var edge := corner+cell-band+band*Vector2(dir)*(i+1)
+				target.draw_rect(Rect2(edge,band),Color(0.02,0.025,0.06,0.34-i*0.105))
+	for grid in walls:
 		var p := rect.position+Vector2(grid)*cell
 		var tone := 1.12 if rim.has(grid) else 1.0
 		target.draw_texture_rect(tile(walls[grid]),Rect2(p,cell),false,Color(tone,tone,tone))

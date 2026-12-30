@@ -14,6 +14,29 @@ var limits := FIELD
 const COLORS := [Color("ff5555"),Color("559cff"),Color("55ef78"),Color("ffdc42"),Color("d57aff")]
 
 class Ball:
+	var cart := false
+	var cartContacts := {}
+	var impactTick := -1000
+	var impactPoint := Vector2.ZERO
+	var previousPos := Vector2.ZERO
+	var stunUntil := 0
+	var skillReadyTick := 0
+
+	func stunned(tick: int) -> bool:
+		return tick<stunUntil
+
+	func stun(tick: int,duration: int):
+		var extra := tick+duration-maxi(tick,stunUntil)
+		if extra<=0:
+			return
+		stunUntil = tick+duration
+		if stand:
+			skillReadyTick += extra
+		if trident:
+			ready_from += extra
+			charge_tick += extra
+			repeat_tick += extra
+
 	var executed := false
 	var stand := false
 	var trident := false
@@ -162,6 +185,7 @@ var impacts := {}
 var drains := []
 var arrows: Array[Dictionary] = []
 var arrow_hit_tick := -1
+var carts: Array[Ball] = []
 
 func configure(map: Dictionary, lineup: Array) -> bool:
 	layout = map
@@ -287,6 +311,7 @@ func reset() -> bool:
 			# repacked on restart. Still randomize all movement directions.
 			for entry in spawns:
 				entry[1] = Vector2.from_angle(match_rng.randf_range(0,TAU))*entry[1].length()
+	carts.clear()
 	arrows.clear()
 	arrow_hit_tick = -1
 	drains.clear()
@@ -319,6 +344,12 @@ func reset() -> bool:
 			b.team = unit.team
 			b.damage = int(unit.damage)
 			b.cooldown = unit.cd
+			b.skillReadyTick = maxi(1,roundi(b.cooldown/STEP))
+			b.cart = unit.get("kind","test")=="minecart"
+			if b.cart:
+				b.velocity = b.velocity.limit_length(b.stats.speedLimit)
+				b.facing = b.velocity.angle()
+				carts.append(b)
 			balls.append(b)
 		return true
 	balls.assign([
@@ -336,10 +367,8 @@ func step() -> void:
 	if end_tick>=0:
 		finished = ticks-end_tick>=DEATH_TICKS
 		return
-	if ticks==roundi(rules.test.timeout_seconds/STEP):
-		for stand in balls:
-			if not stand.stand or stand.hp<=0:
-				continue
+	for stand in balls:
+		if stand.stand and stand.hp>0 and ticks>=stand.skillReadyTick and not stand.stunned(ticks):
 			for other in balls:
 				if other!=stand and other.hp>0:
 					other.pending = other.hp
@@ -360,10 +389,13 @@ func step() -> void:
 	for b in balls:
 		if b.hp<=0:
 			continue
+		b.previousPos = b.pos
 		if ticks % 2 == 0:
 			b.trace.append(b.pos)
 			if b.trace.size() > TRACE_LENGTH:
 				b.trace.remove_at(0)
+		if b.stunned(ticks) or b.cart:
+			continue
 		if b.trident:
 			update_trident(b)
 			if b.charging or b.dashing:
@@ -377,21 +409,23 @@ func step() -> void:
 	# Repeat constraints for simultaneous contacts close to walls.
 	for pass_index in 3:
 		for i in balls.size():
-			if balls[i].hp<=0 or balls[i].dashing:
+			if balls[i].hp<=0 or balls[i].dashing or balls[i].cart:
 				continue
 			for j in range(i + 1, balls.size()):
-				if balls[j].hp<=0 or balls[j].dashing:
+				if balls[j].hp<=0 or balls[j].dashing or balls[j].cart:
 					continue
 				resolve_pair(balls[i], balls[j])
 		for b in balls:
-			if b.hp<=0 or b.dashing or b.charging:
+			if b.hp<=0 or b.dashing or b.charging or b.cart or b.stunned(ticks):
 				continue
 			if not obstacles.is_empty():
 				resolve_tiles(b)
 			resolve_wall(b)
 	for b in balls:
-		if b.hp>0 and b.dashing:
+		if b.hp>0 and b.dashing and not b.stunned(ticks):
 			move_dash(b)
+	if not carts.is_empty():
+		moveCarts()
 	move_arrows()
 	var attacked := false
 	for b in balls:
@@ -402,18 +436,66 @@ func step() -> void:
 			b.burn_next += 120
 		attacked = attacked or b.pending>0
 	for b in balls:
-		if (b.axe or b.sword or b.bow) and b.hp>0 and aim_and_attack(b):
+		if (b.axe or b.sword or b.bow) and b.hp>0 and not b.stunned(ticks) and aim_and_attack(b):
 			attacked = true
 	if attacked or not impacts.is_empty():
 		settle_damage()
 		for b in balls:
-			if b.charging and b.hit_tick==ticks and b.hp>0:
+			if b.charging and b.hit_tick==ticks and b.hp>0 and not b.stunned(ticks):
 				launch(b,false)
 			if b.sword and b.last_attack==ticks and b.hp>0:
 				b.attacks += 1
 				if b.attacks>=b.attacks_needed():
 					b.attacks = 0
 					b.enchant(ticks)
+
+# Only the track and solid tiles deflect a cart. Sweep both bodies in
+# relative coordinates to catch crossings between two physics frames.
+func moveCarts():
+	var steps := 1
+	for cart in carts:
+		if cart.hp>0 and not cart.stunned(ticks):
+			steps = maxi(steps,ceili(cart.velocity.length()*STEP/8.0))
+	for i in steps:
+		for cart in carts:
+			cart.previousPos = cart.pos
+			if cart.hp<=0 or cart.stunned(ticks):
+				continue
+			var shift := cart.recoil.limit_length(1.5/steps)
+			cart.recoil -= shift
+			cart.pos += cart.velocity*(STEP/steps)+shift
+			resolve_wall(cart)
+			resolve_tiles(cart)
+			if not cart.velocity.is_zero_approx():
+				cart.facing = cart.velocity.angle()
+		for cart in carts:
+			if cart.hp<=0 or cart.stunned(ticks):
+				continue
+			for enemy in balls:
+				if enemy.team==cart.team or enemy.hp<=0 or enemy.dashing:
+					continue
+				var fromPos := enemy.previousPos
+				var toPos := enemy.pos
+				if not enemy.cart and steps>1:
+					fromPos = enemy.previousPos.lerp(enemy.pos,float(i)/steps)
+					toPos = enemy.previousPos.lerp(enemy.pos,float(i+1)/steps)
+				var start := cart.previousPos-fromPos
+				var finish := cart.pos-toPos
+				var distance := cart.radius+enemy.radius
+				var id := enemy.get_instance_id()
+				var closest := start if start==finish else Geometry2D.get_closest_point_to_segment(Vector2.ZERO,start,finish)
+				if not cart.cartContacts.has(id) and closest.length_squared()<=distance*distance:
+					var speed := minf(cart.velocity.length(),cart.stats.speedLimit)
+					if speed>0:
+						direct_hit(cart,enemy,roundi(speed*cart.stats.damageRatio))
+						cart.velocity = cart.velocity.normalized()*minf(cart.stats.speedLimit,speed*(1.0+cart.stats.speedGain))
+						cart.impactPoint = cart.pos
+						cart.impactTick = ticks
+						cart.cartContacts[id] = true
+						if cart.enchants.has("fortune"):
+							enemy.stun(ticks,roundi(cart.bonus("fortune")/STEP))
+				if finish.length_squared()>distance*distance:
+					cart.cartContacts.erase(id)
 
 func crit_ready(b: Ball) -> bool:
 	return b.axe and ticks-maxi(0,b.last_attack)>=roundi(b.stats.charge_seconds/STEP)
@@ -494,9 +576,11 @@ func ignite(enemy: Ball,level: int,dps: float,seconds:=0.0):
 	enemy.burn_rate = maxf(enemy.burn_rate,dps)
 
 func push(enemy: Ball,force: Vector2):
-	if enemy.charging or force.is_zero_approx():
+	if enemy.charging or enemy.stunned(ticks) or force.is_zero_approx():
 		return
 	enemy.velocity += force
+	if enemy.cart:
+		enemy.velocity = enemy.velocity.limit_length(enemy.stats.speedLimit)
 	enemy.shove = force
 	enemy.shove_until = ticks+roundi(rules.wall_impact.window_seconds/STEP)
 
@@ -580,12 +664,16 @@ func resolve_pair(a: Ball, b: Ball) -> void:
 		return
 	var dist := offset.length()
 	var normal := offset / dist if dist > 0.00001 else Vector2.RIGHT
-	var share_a := 0.0 if a.charging else (1.0 if b.charging else 0.5)
-	var share_b := 0.0 if b.charging else (1.0 if a.charging else 0.5)
+	var fixedA := a.charging or a.stunned(ticks)
+	var fixedB := b.charging or b.stunned(ticks)
+	if fixedA and fixedB:
+		return
+	var share_a := 0.0 if fixedA else (1.0 if fixedB else 0.5)
+	var share_b := 0.0 if fixedB else (1.0 if fixedA else 0.5)
 	a.pos -= normal*(reach-dist)*share_a
 	b.pos += normal*(reach-dist)*share_b
 	# Equal masses, no friction. Only exchange approaching normal components.
-	var closing := (a.velocity - b.velocity).dot(normal)
+	var closing := (Vector2.ZERO if fixedA else a.velocity).dot(normal)-(Vector2.ZERO if fixedB else b.velocity).dot(normal)
 	if closing <= 0.0:
 		return
 	a.velocity -= 2*share_a*closing * normal
@@ -598,9 +686,9 @@ func resolve_pair(a: Ball, b: Ball) -> void:
 		var pair := Vector2i(balls.find(a),balls.find(b))
 		if not impacts.has(pair):
 			impacts[pair] = true
-			if not b.axe and not b.sword and not b.bow and not b.trident:
+			if b.stand and not b.stunned(ticks):
 				direct_hit(b,a,b.damage)
-			if not a.axe and not a.sword and not a.bow and not a.trident:
+			if a.stand and not a.stunned(ticks):
 				direct_hit(a,b,a.damage)
 	contacts.append({"point": a.pos + normal * a.radius, "normal": normal, "tick": ticks})
 
@@ -706,7 +794,7 @@ func move_dash(b: Ball):
 
 func clear_exit(b: Ball,p: Vector2) -> bool:
 	for other in balls:
-		if other==b or other.hp<=0 or other.dashing:
+		if other==b or other.hp<=0 or other.dashing or other.cart:
 			continue
 		if p.distance_squared_to(other.pos)<(b.radius+other.radius+1.0)**2:
 			return false
@@ -816,5 +904,5 @@ func move_arrows():
 		ignite(target,shot.level,shot.dps)
 		if shot.punch>0:
 			push(target,direction*shot.punch)
-		else:
+		elif not target.stunned(ticks):
 			target.recoil += direction*source.stats.push_distance

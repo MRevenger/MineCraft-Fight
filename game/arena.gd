@@ -11,6 +11,10 @@ const StoneRoom = preload("res://game/stone_room.gd")
 const TEST = preload("res://art/mc/armor_stand.png")
 const AXE = preload("res://art/mc/DIAMOND_AXE.png")
 const SWORD = preload("res://art/mc/IRON_SWORD.png")
+const Effects = preload("res://game/arena-effects.gd")
+var lightTexture := Effects.softLight()
+var rollingAudio := AudioStreamPlayer.new()
+var lastClang := -15
 const TRIDENT = preload("res://art/mc/trident.png")
 const BUBBLE = preload("res://art/fx/bubble.png")
 const RIPTIDE = [preload("res://art/fx/riptide1.ogg"),preload("res://art/fx/riptide2.ogg"),preload("res://art/fx/riptide3.ogg")]
@@ -29,7 +33,7 @@ const SWEEP = [preload("res://art/fx/sweep_0.png"),
 	preload("res://art/fx/sweep_5.png"),
 	preload("res://art/fx/sweep_6.png"),
 	preload("res://art/fx/sweep_7.png")]
-const ENCHANT_NAMES = {"channeling":"引雷","riptide":"激流","loyalty":"忠诚","impaling":"穿刺","sharpness":"锋利","durability":"耐久","sweeping":"横扫之刃","fire":"火焰附加","knockback":"击退","looting":"抢夺","mending":"经验修补","power":"力量","punch":"冲击","flame":"火矢","infinity":"无限","efficiency":"效率"}
+const ENCHANT_NAMES = {"fortune":"大运","channeling":"引雷","riptide":"激流","loyalty":"忠诚","impaling":"穿刺","sharpness":"锋利","durability":"耐久","sweeping":"横扫之刃","fire":"火焰附加","knockback":"击退","looting":"抢夺","mending":"经验修补","power":"力量","punch":"冲击","flame":"火矢","infinity":"无限","efficiency":"效率"}
 var fire_audio := AudioStreamPlayer.new()
 const SPARK = preload("res://art/fx/critical_hit.png")
 const TORCH = preload("res://art/mc/TORCH.png")
@@ -67,6 +71,9 @@ func _ready() -> void:
 	fire_audio.stream = preload("res://art/fx/fire.ogg")
 	fire_audio.volume_db = -16
 	add_child(fire_audio)
+	rollingAudio.stream = preload("res://art/fx/minecart.ogg")
+	rollingAudio.volume_db = -15
+	add_child(rollingAudio)
 	add_child(recording)
 	hearts = Hearts.load_icons()
 	heart_outline = Hearts.outline(hearts[0])
@@ -140,6 +147,19 @@ func advance():
 			strike = strike or not b.critical
 			critical = critical or b.critical
 		poof = poof or (b.hp==0 and sim.ticks-b.death_tick==Simulation.FALL_TICKS)
+	var fastest := 0.0
+	for cart in sim.carts:
+		if cart.impactTick==sim.ticks and sim.ticks-lastClang>=6:
+			Sfx.play(self,preload("res://art/fx/anvil_land.ogg"),-12)
+			lastClang = sim.ticks
+		if cart.hp>0 and not cart.stunned(sim.ticks):
+			fastest = maxf(fastest,cart.velocity.length())
+	if fastest>0 and sim.end_tick<0:
+		rollingAudio.pitch_scale = clampf(0.85+0.23*log(1+fastest/100),0.85,1.8)
+		if not rollingAudio.playing:
+			rollingAudio.play()
+	elif rollingAudio.playing:
+		rollingAudio.stop()
 	if burning and not sim.finished:
 		if not fire_audio.playing:
 			fire_audio.play()
@@ -203,9 +223,19 @@ func draw_background():
 	backdrop.draw_texture_rect(room, Rect2(0,0,1280,800), false)
 	if not sim.layout.is_empty():
 		Board.paint(backdrop,sim.layout,sim.STAGE)
+		for plane in ["walls","floor"]:
+			for key in sim.layout[plane]:
+				var id = sim.layout[plane][key]
+				if not Effects.LUMINOUS.has(id):
+					continue
+				var cell := Vector2(Board.coords(key))+Vector2.ONE*0.5
+				if sim.Terrain.contains(sim.layout,cell):
+					var p := sim.STAGE.position+cell*sim.CELL
+					backdrop.draw_texture_rect(lightTexture,Rect2(p-Vector2.ONE*80,Vector2.ONE*160),false,Color(Color(Effects.LUMINOUS[id]),0.33))
 
 func _draw() -> void:
 	draw_set_transform_matrix(get_arena_transform())
+	Effects.atmosphere(self)
 	for i in LAMPS.size():
 		draw_lamp(LAMPS[i], i)
 	if not sim.layout.is_empty():
@@ -225,11 +255,13 @@ func _draw() -> void:
 		var p := b.pos.round()
 		var size := Vector2.ONE * b.radius * 2
 		if b.hp==0:
-			var icon = TRIDENT if b.trident else BOW if b.bow else (SWORD if b.sword else (AXE if b.axe else TEST))
+			var icon = Effects.CART if b.cart else TRIDENT if b.trident else BOW if b.bow else (SWORD if b.sword else (AXE if b.axe else TEST))
 			Death.paint(self,get_arena_transform(),icon,b,sim.ticks-b.death_tick)
 		else:
 			var tint := Color(2.6,0.65,0.65) if sim.ticks-b.hit_tick<15 else Color(1.45,1.45,1.45)
-			if b.trident:
+			if b.cart:
+				Effects.drawCart(self,b,get_arena_transform(),tint)
+			elif b.trident:
 				draw_current(b)
 				draw_set_transform_matrix(get_arena_transform()*Transform2D(b.facing+PI/4,p))
 				draw_texture_rect(TRIDENT,Rect2(-size*0.73,size*1.46),false,Color.WHITE if sim.ticks-b.hit_tick>=15 else tint)
@@ -252,6 +284,7 @@ func _draw() -> void:
 			if b.burn_end>=sim.ticks:
 				draw_texture_rect_region(FIRE,Rect2(p-Vector2(29,37),Vector2(58,64)),Rect2(0,floori(sim.ticks/5.0)%32*16,16,16),Color(1,1,1,0.85))
 	for b in sim.balls:
+		Effects.drawStatusFx(self,b)
 		draw_effects(b)
 	for shot in sim.arrows:
 		var tail: Vector2 = shot.pos-shot.direction*26
@@ -443,9 +476,14 @@ func draw_bar(start: Vector2, fraction: float, tint: Color):
 		draw_texture_rect_region(CHARGE,Rect2(start,Vector2(amount*4,12)),Rect2(0,0,amount,4),tint)
 
 func draw_skills(b: Simulation.Ball):
+	if b.cart:
+		var p := screen_point(b.pos)+Vector2(0,b.radius*camera_zoom+23)
+		var speedText := "%d 码/s" % roundi(b.velocity.length())
+		draw_string_outline(font,p-Vector2(64,0),speedText,HORIZONTAL_ALIGNMENT_CENTER,128,15,4,Color("090e17"))
+		draw_string(font,p-Vector2(64,0),speedText,HORIZONTAL_ALIGNMENT_CENTER,128,15,Color("ffdc86"))
 	if b.stand:
 		var point := screen_point(b.pos)+Vector2(-33,b.radius*camera_zoom+22)
-		label(point.x,point.y,"%.1f s" % maxf(0,b.stats.timeout_seconds-sim.ticks*Simulation.STEP),AMBER,16)
+		label(point.x,point.y,"%.1f s" % maxf(0,(b.skillReadyTick-maxi(sim.ticks,b.stunUntil))*Simulation.STEP),AMBER,16)
 	if not (b.axe or b.sword or b.bow or b.trident):
 		if not b.enchants.is_empty():
 			draw_enchants(b,screen_point(b.pos).round(),b.radius*camera_zoom)
@@ -470,13 +508,16 @@ func draw_enchants(b: Simulation.Ball,p: Vector2,radius: float):
 	var right := p.x<180 or (p.x<1100 and cos(b.facing)<0)
 	var gap := maxf(radius+14,38)
 	var origin := Vector2(clampf(p.x+gap if right else p.x-gap-134,2,1144),clampf(p.y-22,3,797-height))
-	if b.trident and not b.dash_trail.is_empty():
+	if b.cart:
+		var bottom := p.y+radius+43
+		origin = Vector2(clampf(p.x-67,3,1143),bottom if bottom+height<=797 else maxf(3,p.y-radius-height-47))
+	elif b.trident and not b.dash_trail.is_empty():
 		var below := p.y+radius+30
 		origin.y = below if below+height<797 else maxf(3,p.y-radius-height-44)
 	var box := Rect2(origin,Vector2(134,height))
 	draw_rect(box,Color("100317ed"))
 	draw_rect(box.grow(-2),Color("4b178b"),false,2)
-	label(origin.x+10,origin.y+22,"三叉戟" if b.trident else "铁剑" if b.sword else ("钻石斧" if b.axe else ("弓" if b.bow else "盔甲架")),WHITE,17)
+	label(origin.x+10,origin.y+22,"矿车" if b.cart else "三叉戟" if b.trident else "铁剑" if b.sword else ("钻石斧" if b.axe else ("弓" if b.bow else "盔甲架")),WHITE,17)
 	draw_line(origin+Vector2(9,30),origin+Vector2(125,30),Color("44354e"))
 	var y := origin.y+51
 	for key in b.enchants:
