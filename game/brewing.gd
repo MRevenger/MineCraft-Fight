@@ -46,7 +46,7 @@ static func roll(b,rng: RandomNumberGenerator) -> Dictionary:
 	if form not in ["drink","splash","lingering"] or (spec.negative and form=="drink"):
 		form = "splash"
 	return {"id":id,"rank":int(key),"form":form,"negative":spec.negative,
-		"seconds":seconds*cfg.get("durationScale",0.1)*(1+b.bonus("lasting")),"amount":spec.get("amount",0)*pow(2,int(key)-1)}
+		"seconds":seconds*cfg.get("durationScale",0.2)*(1+b.bonus("lasting")),"amount":spec.get("amount",0)*pow(2,int(key)-1)}
 
 # Snapshot at use, so an earlier drink can empower later bottles in this batch.
 static func takeBottle(b) -> Dictionary:
@@ -150,8 +150,8 @@ func shatter(sim,shot):
 	if dose.form=="lingering":
 		var size: float = cfg.cloudBlocks*sim.CELL.x
 		clouds.append({"pos":shot.pos,"dose":dose,"radius":size,"next":{},
-			"start":sim.ticks+roundi(cfg.cloudDelay/sim.STEP),"cost":cfg.cloudCostBlocks*sim.CELL.x,
-			"decay":size/maxf(1,cfg.cloudSeconds*cfg.get("durationScale",0.1)/sim.STEP),"scale":cfg.cloudDurationScale,
+			"start":sim.ticks,"cost":cfg.cloudCostBlocks*sim.CELL.x,
+			"lifetime":maxi(1,roundi(cfg.cloudSeconds/sim.STEP)),"remaining":size,"size":size,"scale":cfg.cloudDurationScale,
 			"repeat":maxi(1,roundi(cfg.cloudRepeat/sim.STEP))})
 		return
 	for b in sim.balls:
@@ -168,11 +168,17 @@ func step(sim):
 		if not b.brew.is_empty() and b.hp>0 and not b.stunned(sim.ticks):
 			updateStand(sim,b)
 	for i in range(shots.size()-1,-1,-1):
-		if sim.ticks>=shots[i].end:
+		var shot: Dictionary = shots[i]
+		if shot.dose.form=="lingering" and shot.owner.hp>0:
+			shot.pos = shot.owner.pos
+		if sim.ticks>=shot.end:
 			shatter(sim,shots.pop_at(i))
 	for i in range(clouds.size()-1,-1,-1):
 		var cloud: Dictionary = clouds[i]
-		if sim.ticks<cloud.start:
+		var age: int = sim.ticks-cloud.start
+		cloud.radius = cloud.remaining-cloud.size*age/cloud.lifetime
+		if age>=cloud.lifetime or cloud.radius<=0:
+			clouds.remove_at(i)
 			continue
 		var count := 0
 		for b in sim.balls:
@@ -182,6 +188,7 @@ func step(sim):
 				applyDose(sim,b,cloud.dose,cloud.scale,true)
 				cloud.next[b] = sim.ticks+cloud.repeat
 				count += 1
-		cloud.radius -= cloud.decay+count*cloud.cost
+		cloud.remaining -= count*cloud.cost
+		cloud.radius -= count*cloud.cost
 		if cloud.radius<=0:
 			clouds.remove_at(i)
