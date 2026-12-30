@@ -2,6 +2,7 @@ extends "res://game/ui.gd"
 
 const Tuning = preload("res://game/tuning.gd")
 var configPath := ""
+const StatusView = preload("res://game/status-view.gd")
 const Library = preload("res://game/library.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Simulation = preload("res://game/simulation.gd")
@@ -203,7 +204,7 @@ func home():
 	button(Rect2(350,516,580,62),"设置",settings,page,26)
 	button(Rect2(350,598,284,56),"地图编辑器",func(): edit(-1))
 	button(Rect2(646,598,284,56),"退出游戏",get_tree().quit)
-	text(Rect2(18,748,500,44),"MineCraft Fight   v0.4.0",19,Color.WHITE,0)
+	text(Rect2(18,748,500,44),"MineCraft Fight   v"+str(ProjectSettings.get_setting("application/config/version")),19,Color.WHITE,0)
 	if not db.writable:
 		text(Rect2(120,660,1040,50),"存档无法读取，当前为只读模式",21,GOLD)
 
@@ -312,6 +313,8 @@ func damage_label(p) -> String:
 func icon_for(p):
 	if p.get("kind","test")=="minecart":
 		return preload("res://art/mc/minecart.png")
+	if p.get("kind","")=="brewing_stand":
+		return preload("res://art/brewing/brewing-stand.png")
 	if p.get("kind","test")=="trident":
 		return preload("res://art/mc/trident.png")
 	if p.get("kind","test")=="bow":
@@ -334,13 +337,20 @@ func presets(index=-1,via_setup=false,template=0):
 	if index<0 and not db.presets.is_empty():
 		index = 0
 	var is_new = index>=db.presets.size() or index<0
-	var model = [Library.TEST,Library.AXE,Library.SWORD,Library.BOW,Library.TRIDENT,Library.CART][int(template)].duplicate() if is_new else db.presets[index]
+	var model = [Library.TEST,Library.AXE,Library.SWORD,Library.BOW,Library.TRIDENT,Library.CART,Library.BREWER][int(template)].duplicate() if is_new else db.presets[index]
 	if is_new and int(template)==0:
 		model.cd = Simulation.rules.test.timeout_seconds
+	var brewer = model.get("kind","")=="brewing_stand"
 	var cart = model.get("kind","test")=="minecart"
 	var trident = model.get("kind","test")=="trident"
 	var bow = model.get("kind","test")=="bow"
 	var initial = model.get("enchants",{}).duplicate()
+	var allowed = Simulation.rules[model.get("kind","test")].enchants
+	for key in initial.keys():
+		if not allowed.has(key):
+			initial.erase(key)
+		else:
+			initial[key] = mini(initial[key],allowed[key].max)
 	var axe = model.get("kind","test")=="diamond_axe"
 	var sword = model.get("kind","test")=="iron_sword"
 	if not is_new:
@@ -353,7 +363,7 @@ func presets(index=-1,via_setup=false,template=0):
 			var remaining = db.presets.duplicate()
 			remaining.remove_at(index)
 			if not Tuning.savePresets(configPath,remaining,Simulation.rules):
-				text(Rect2(826,591,306,48),"配置文件写入失败",19,GOLD)
+				text(Rect2(604,643,530,26),"配置文件写入失败",16,GOLD)
 				return
 			for group in db.teams:
 				group.erase(model.id)
@@ -372,13 +382,16 @@ func presets(index=-1,via_setup=false,template=0):
 		kind.add_item("弓")
 		kind.add_item("三叉戟")
 		kind.add_item("矿车")
+		kind.add_item("酿造台")
 		kind.select(int(template))
 		kind.item_selected.connect(func(i): presets(db.presets.size(),from_teams,i))
 	else:
-		text(Rect2(714,140,244,52),"矿车" if cart else "三叉戟" if trident else "弓" if bow else ("铁剑" if sword else ("钻石斧" if axe else "盔甲架")),26,Color.WHITE,0)
+		text(Rect2(714,140,244,52),"酿造台" if brewer else "矿车" if cart else "三叉戟" if trident else "弓" if bow else ("铁剑" if sword else ("钻石斧" if axe else "盔甲架")),26,Color.WHITE,0)
 	var roleId = model.get("kind","test")
 	var stats = Simulation.unitStats(model)
-	if cart:
+	if brewer:
+		text(Rect2(714,195,490,40),"每轮 3 瓶    用药间隔 %.2f 秒    索敌 %d" % [stats.gapSeconds,stats.tracking],18,GOLD,0)
+	elif cart:
 		text(Rect2(714,195,490,40),"穿透撞击    伤害 = %s    速度上限 %d" % [damage_label(model),stats.speedLimit],18,GOLD,0)
 	elif trident:
 		text(Rect2(714,195,490,40),"蓄力 %.2f 秒    冲刺速度 %d–%d    受伤提前冲刺" % [stats.charge_seconds,stats.min_speed,stats.max_speed],18,GOLD,0)
@@ -392,9 +405,12 @@ func presets(index=-1,via_setup=false,template=0):
 	var firstBasic = page.get_child_count()
 	for i in 5:
 		var y = 246+i*68
-		text(Rect2(610,y,205,48),["预设名称","生命值","移速增加（%）" if cart else "伤害","撞击条件" if cart else "蓄力间隔（秒）" if trident else "攻击间隔（秒）" if axe or sword or bow or trident else "技能 CD（秒）","初始速度（码/秒）" if cart else "速度（像素/秒）"][i],21,SOFT,0)
+		text(Rect2(610,y,205,48),["预设名称","生命值","酿造时间（秒）" if brewer else "移速增加（%）" if cart else "伤害","酿造间隔（秒）" if brewer else "撞击条件" if cart else "蓄力间隔（秒）" if trident else "攻击间隔（秒）" if axe or sword or bow or trident else "技能 CD（秒）","初始速度（码/秒）" if cart else "速度（像素/秒）"][i],21,SOFT,0)
 		var spec = [["name"],["hp",1,9999,1],["damage",0,9999,1],["cd",0.01,999,0.01],["speed",0,9999 if cart else 800,1]][i]
 		var r = Rect2(826,y,306,49)
+		if brewer and i==2:
+			fields.append(spin(r,model.get("brewSeconds",3.0),0.01,999,0.01))
+			continue
 		if cart and i==2:
 			fields.append(spin(r,model.get("speedGain",Simulation.rules.minecart.speedGain)*100,0,9999,0.1))
 			continue
@@ -408,6 +424,9 @@ func presets(index=-1,via_setup=false,template=0):
 			continue
 		fields.append(field(r,model.name) if i==0 else spin(r,model[spec[0]],spec[1],spec[2],spec[3]))
 	button(Rect2(610,591,206,48),"初始附魔",func(): enchant_picker(roleId,initial))
+	var selectedEffects = model.get("initialEffects",[]).duplicate()
+	var openEffects = button(Rect2(826,591,304,48),"初始状态  ·  %d" % selectedEffects.size(),func(): pass)
+	openEffects.pressed.connect(func(): statusPicker(selectedEffects,openEffects))
 	var basic = page.get_children().slice(firstBasic)
 	var extra = {}
 	var advanced = put(Control.new(),Rect2(584,240,620,345))
@@ -428,7 +447,7 @@ func presets(index=-1,via_setup=false,template=0):
 		for node in basic:
 			node.visible = not advanced.visible
 	)
-	var note = text(Rect2(826,591,350,48),"",18,GOLD)
+	var note = text(Rect2(604,643,530,26),"",16,GOLD)
 	button(Rect2(314,702,318,56),"保存预设",func():
 		var title = fields[0].text.strip_edges()
 		if title.is_empty():
@@ -461,7 +480,9 @@ func presets(index=-1,via_setup=false,template=0):
 		candidate.stats = overrides
 		candidate.name = title
 		candidate.hp = int(fields[1].value)
-		if cart:
+		if brewer:
+			candidate.brewSeconds = fields[2].value
+		elif cart:
 			candidate.speedGain = fields[2].value/100.0
 		elif not trident:
 			candidate.damage = int(fields[2].value)
@@ -469,6 +490,7 @@ func presets(index=-1,via_setup=false,template=0):
 			candidate.cd = fields[3].value
 		candidate.speed = fields[4].value
 		candidate.enchants = initial
+		candidate.initialEffects = selectedEffects
 		var pending = db.presets.duplicate()
 		if is_new:
 			pending.append(candidate)
@@ -481,10 +503,50 @@ func presets(index=-1,via_setup=false,template=0):
 		if from_teams and is_new:
 			db.teams[team][candidate.id] = 1
 		presets(db.presets.find(candidate),from_teams)
-		text(Rect2(826,591,306,48),"预设已保存",20,GOLD)
+		text(Rect2(604,643,530,26),"预设已保存",16,GOLD)
 		persist()
 	)
 	button(Rect2(648,702,318,56),"返回队伍" if from_teams else "返回首页",back)
+
+func statusPicker(selected,opener):
+	var overlay = put(ColorRect.new(),Rect2(0,0,1280,800))
+	overlay.name = "Picker"
+	overlay.color = Color(0,0,0,0.75)
+	panel(Rect2(199,81,882,638),Color("49335e"),overlay)
+	panel(Rect2(202,84,876,632),Color("141124"),overlay)
+	text(Rect2(236,94,810,60),"初始状态",27,GOLD,1,overlay)
+	var choices = {}
+	for i in StatusView.NAMES.size():
+		var id = StatusView.NAMES.keys()[i]
+		var cfg = Simulation.rules.effects[id]
+		var pos = Vector2(232+(i%3)*276,164+floori(i/3.0)*85)
+		var tile = put(Button.new(),Rect2(pos,Vector2(264,75)),overlay)
+		tile.toggle_mode = true
+		tile.button_pressed = id in selected
+		tile.pressed.connect(Sfx.click)
+		var icon = picture(Rect2(14,16,42,42),StatusView.ICONS[id],tile)
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		var rank = "" if id in ["blindness","invisibility","fire_resistance","burning"] else " "+StatusView.roman(clampi(int(cfg.level),1,256))
+		tile.tooltip_text = StatusView.details(id,cfg)
+		text(Rect2(68,6,178,35),StatusView.NAMES[id]+rank,19,Color.WHITE,0,tile)
+		text(Rect2(69,38,112,27),String.num(cfg.seconds,2)+" 秒",16,Color("e3e1f8"),0,tile)
+		var marker = text(Rect2(182,38,70,27),"已启用",15,GOLD,0,tile)
+		marker.visible = tile.button_pressed
+		tile.toggled.connect(func(on): marker.visible=on)
+		choices[id] = tile
+	button(Rect2(232,621,243,56),"全部清除",func():
+		for tile in choices.values():
+			tile.button_pressed=false
+	,overlay)
+	button(Rect2(523,621,246,56),"取消",overlay.queue_free,overlay)
+	button(Rect2(790,621,258,56),"应用",func():
+		selected.clear()
+		for id in choices:
+			if choices[id].button_pressed:
+				selected.append(id)
+		opener.text = "初始状态  ·  %d" % selected.size()
+		overlay.queue_free()
+	,overlay)
 
 func enchant_picker(kind,initial):
 	var overlay = put(ColorRect.new(),Rect2(0,0,1280,800))
@@ -555,7 +617,7 @@ func setup():
 		panel(Rect2(0,0,620,68),Color("222222aa"),row)
 		picture(Rect2(13,8,52,52),icon_for(p),row)
 		text(Rect2(80,0,318,38),p.name,21,Color.WHITE,0,row)
-		text(Rect2(80,34,318,29),"HP %d    加速 %s%%    初速 %d" % [p.hp,str(snappedf(p.get("speedGain",Simulation.rules.minecart.speedGain)*100,0.1)),p.speed] if p.get("kind","")=="minecart" else "HP %d    伤害 %s    CD %.1fs" % [p.hp,damage_label(p),p.cd],16,SOFT,0,row)
+		text(Rect2(80,34,318,29),"HP %d    酿造 %.2fs    CD %.2fs" % [p.hp,p.get("brewSeconds",3),p.cd] if p.get("kind","")=="brewing_stand" else "HP %d    加速 %s%%    初速 %d" % [p.hp,str(snappedf(p.get("speedGain",Simulation.rules.minecart.speedGain)*100,0.1)),p.speed] if p.get("kind","")=="minecart" else "HP %d    伤害 %s    CD %.1fs" % [p.hp,damage_label(p),p.cd],16,SOFT,0,row)
 		var qty = text(Rect2(475,8,70,52),str(int(db.teams[team].get(p.id,0))),23,Color.WHITE,1,row)
 		counts.append(qty)
 		for delta in [-1,1]:
@@ -610,11 +672,11 @@ func picker():
 		var term = q.strip_edges().to_lower()
 		for p in db.presets:
 			var kind = p.get("kind","test")
-			var role = {"test":"盔甲架","diamond_axe":"钻石斧","iron_sword":"铁剑","bow":"弓","trident":"三叉戟","minecart":"矿车"}[kind]
+			var role = {"test":"盔甲架","diamond_axe":"钻石斧","iron_sword":"铁剑","bow":"弓","trident":"三叉戟","minecart":"矿车","brewing_stand":"酿造台"}[kind]
 			if term!="" and not (role+kind+p.name).to_lower().contains(term):
 				continue
 			var display = role if p.name==role else p.name+" · "+role
-			var i = list.add_item("%s    HP %d    伤害 %s" % [display,p.hp,damage_label(p)],icon_for(p))
+			var i = list.add_item("%s    HP %d    酿造 %.2fs" % [display,p.hp,p.get("brewSeconds",3)] if kind=="brewing_stand" else "%s    HP %d    伤害 %s" % [display,p.hp,damage_label(p)],icon_for(p))
 			list.set_item_metadata(i,p.id)
 		btn.disabled = list.item_count==0
 		if not btn.disabled:

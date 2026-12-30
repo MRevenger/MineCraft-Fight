@@ -7,9 +7,19 @@ var active_text := -1
 var moving := -1
 var move_offset := Vector2i.ZERO
 var label_bounds := []
+const Rules = preload("res://game/block-rules.gd")
 const NAMES = preload("res://game/block_names.gd").NAMES
 const Terrain = preload("res://game/terrain.gd")
 const Sfx = preload("res://game/sfx.gd")
+const ICONS = {
+	"lantern":preload("res://art/mc/lantern.png"),
+	"soul_lantern":preload("res://art/mc/soul_lantern.png"),
+	"copper_lantern":preload("res://art/mc/copper-lantern.png"),
+	"exposed_copper_lantern":preload("res://art/mc/exposed-copper-lantern.png"),
+	"oxidized_copper_lantern":preload("res://art/mc/oxidized-copper-lantern.png"),
+	"weathered_copper_lantern":preload("res://art/mc/weathered-copper-lantern.png"),
+	"torch":preload("res://art/mc/TORCH.png")
+}
 const ATLAS = preload("res://art/ui/blocks.png")
 const GRID := Vector2i(36,21)
 const CELLS := 756
@@ -44,21 +54,34 @@ static func tile(id: String,rotationSteps: int=0) -> Texture2D:
 			cache[key] = ImageTexture.create_from_image(image)
 		return cache[key]
 	if not cache.has(id):
+		if ICONS.has(id):
+			return ICONS[id]
+		if id=="redstone_lamp":
+			return preload("res://art/mc/lamp-on.png")
+		if id=="piston":
+			return preload("res://art/mc/piston-side.png")
+		if id=="tnt":
+			return preload("res://art/mc/tnt-side.png")
 		var index := maxi(0,NAMES.keys().find(id))
 		var tex := AtlasTexture.new()
 		tex.atlas = ATLAS
 		tex.region = Rect2(index%32*16,floori(index/32.0)*16,16,16)
+		if id=="magma_block":
+			tex.atlas = preload("res://art/mc/magma.png")
+			tex.region = Rect2(0,0,16,16)
 		cache[id] = tex
 	return cache[id]
 
 static func coords(key: String) -> Vector2i:
 	return Vector2i(key.to_int()%36,floori(key.to_int()/36.0))
 
-static func paint(target: CanvasItem, map: Dictionary, rect: Rect2):
+static func paint(target: CanvasItem, map: Dictionary, rect: Rect2,extended: Dictionary={}):
 	var cell := rect.size / Vector2(GRID)
 	var materials: Array = Terrain.THEMES[map.theme]
 	var floorTurns: Dictionary = map.get("floorTurns",{})
 	var wallTurns: Dictionary = map.get("wallsTurns",{})
+	var fields: Dictionary = map.get("fields",{})
+	var fieldTurns: Dictionary = map.get("fieldsTurns",{})
 	var walls := {}
 	var rim := {}
 	for grid in Terrain.rim(map):
@@ -76,6 +99,15 @@ static func paint(target: CanvasItem, map: Dictionary, rect: Rect2):
 			target.draw_texture_rect(tile(materials[0 if inside else 3]),box,false,Color(tone,tone,tone))
 			if inside and map.floor.has(key):
 				target.draw_texture_rect(tile(map.floor[key],floorTurns.get(key,0)),box,false,Color(0.59,0.59,0.59))
+			if inside and fields.has(key) and fields[key] in Rules.FIELDS:
+				var turnsHere := int(fieldTurns.get(key,0))
+				target.draw_texture_rect(tile(fields[key],turnsHere),box,false,Color(0.8,0.8,0.8))
+				var edges := []
+				for dir in [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]:
+					var other: Vector2i = grid+dir
+					if not Rect2i(Vector2i.ZERO,GRID).has_point(other) or fields.get(str(other.y*36+other.x))!=fields[key]:
+						edges.append(dir)
+				Rules.fieldShadow(target,box,edges)
 			if inside and map.walls.has(key):
 				walls[grid] = map.walls[key]
 	for grid in walls:
@@ -89,6 +121,8 @@ static func paint(target: CanvasItem, map: Dictionary, rect: Rect2):
 				target.draw_rect(Rect2(edge,band),Color(0.02,0.025,0.06,0.34-i*0.105))
 	for grid in walls:
 		var p := rect.position+Vector2(grid)*cell
+		if extended.has(grid):
+			continue
 		var tone := 1.12 if rim.has(grid) else 1.0
 		target.draw_texture_rect(tile(walls[grid],0 if rim.has(grid) else wallTurns.get(str(grid.y*36+grid.x),0)),Rect2(p,cell),false,Color(tone,tone,tone))
 		for dir in [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]:
@@ -207,10 +241,12 @@ func history(back: bool):
 	reset_tool()
 
 func apply(keys: Array, remove: bool):
-	if keys.is_empty():
+	if keys.is_empty() or (layer=="fields" and not remove and block not in Rules.FIELDS):
 		return
 	Sfx.play(self,Sfx.REMOVE if remove else Sfx.PLACE,-13,0.85 if remove else 1.12)
 	checkpoint()
+	if not data.has(layer):
+		data[layer] = {}
 	var turnKey := layer+"Turns"
 	var rotations: Dictionary = data.get(turnKey,{})
 	for key in keys:
@@ -236,7 +272,7 @@ func commit(a: Vector2i,b: Vector2i):
 		for key in keys:
 			if shape==2 and selected.has(key):
 				selected.erase(key)
-			elif data[layer].has(key):
+			elif data.get(layer,{}).has(key):
 				selected[key] = true
 		anchor = NONE
 		changed.emit()
@@ -308,6 +344,31 @@ func _gui_input(e):
 	queue_redraw()
 	accept_event()
 
+var lighting := preload("res://game/block-effects.gd").new()
+var previewTime := 0.0
+var overlay: Node2D
+
+func _ready():
+	if not editable:
+		set_process(false)
+
+func startPreview():
+	if not overlay:
+		overlay = Node2D.new()
+		add_child(overlay)
+		overlay.draw.connect(drawPreview)
+	overlay.queue_redraw()
+
+func drawPreview():
+	var tr := transform_grid()
+	lighting.lights(overlay,tr.origin,tr.x.length(),previewTime)
+
+func _process(delta):
+	if editable:
+		previewTime += delta
+		if not lighting.sources.is_empty():
+			overlay.queue_redraw()
+
 func _draw():
 	if data.is_empty():
 		return
@@ -317,6 +378,10 @@ func _draw():
 	var rect := Rect2(Vector2.ZERO,Vector2(GRID)*s)
 	draw_rect(rect,Color("343a42"))
 	paint(self,data,rect)
+	if editable:
+		lighting.collect(data)
+		if overlay:
+			overlay.queue_redraw()
 	if not editable:
 		return
 	for x in (37 if show_grid else 0):
@@ -336,6 +401,8 @@ func _draw():
 			var r := Rect2(Vector2(coords(key))*s,Vector2.ONE*s)
 			if mode==0:
 				draw_texture_rect(tile(block,turns),r,false,Color(1,1,1,0.7))
+				if layer=="fields":
+					Rules.fieldShadow(self,r,[Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN])
 			draw_rect(r,[Color("c5ff94"),Color("ff6969"),Color("8adfff")][mode],false,1.8)
 
 

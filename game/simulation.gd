@@ -23,6 +23,10 @@ class Ball:
 	func cartHalfSize() -> Vector2:
 		return Vector2(radius,radius*9.0/11.0)
 
+	var fieldId := ""
+	var fieldScale := 1.0
+	var slimeTick := -1
+	var brew := {}
 	var cart := false
 	var speedGain := 0.0
 	var cartContacts := {}
@@ -72,7 +76,7 @@ class Ball:
 		return stats.charge_seconds/(1+bonus("riptide"))
 
 	func dash_damage() -> int:
-		var ratio := inverse_lerp(stats.min_speed,stats.max_speed,dash_speed)
+		var ratio := inverse_lerp(stats.min_speed,stats.max_speed,dash_speed*fieldScale)
 		return roundi(lerpf(stats.min_damage,stats.max_damage,maxf(0,ratio)))
 
 	var bow := false
@@ -93,9 +97,14 @@ class Ball:
 	var enchants := {}
 	var attacks := 0
 	var enchant_tick := -1
-	var burn_end := -1
-	var burn_next := -1
-	var burn_rate := 0.0
+	var status := preload("res://game/status-effects.gd").new()
+	var poisonDamage := 0
+
+	func motionScale() -> float:
+		var scale := status.moveScale*fieldScale
+		if cart:
+			scale = minf(scale,stats.speedLimit/maxf(0.001,velocity.length()))
+		return scale
 
 	func bonus(key: String) -> float:
 		return enchants.get(key,0)*stats.enchants[key].bonus if enchants.has(key) else 0.0
@@ -112,6 +121,8 @@ class Ball:
 		return true
 
 	func interval() -> float:
+		if not brew.is_empty():
+			return cooldown
 		if bow:
 			return maxf(stats.min_interval,cooldown*bow_factor())
 		return maxf(STEP,cooldown*(1.0-bonus("efficiency")))
@@ -123,6 +134,8 @@ class Ball:
 		return clampf(stats.draw_seconds*bow_factor(),STEP,interval())
 
 	func cooldown_progress(tick: int) -> float:
+		if not brew.is_empty():
+			return 1.0-float(brew.cd)/brew.period
 		if trident:
 			if dashing:
 				return 1.0
@@ -180,6 +193,9 @@ var ticks := 0
 var wall_hits := 0
 var ball_hits := 0
 var layout := {}
+var originalWalls := {}
+var originalObstacles := {}
+var blocks := preload("res://game/block-world.gd").new()
 var environment := "洞穴"
 var poison_multiplier := 1.0
 var spawns := []
@@ -195,10 +211,12 @@ var impacts := {}
 var drains := []
 var arrows: Array[Dictionary] = []
 var arrow_hit_tick := -1
+var brewing := preload("res://game/brewing.gd").new()
 var carts: Array[Ball] = []
 
 func configure(map: Dictionary, lineup: Array) -> bool:
-	layout = map
+	layout = map.duplicate(true)
+	originalWalls = map.walls.duplicate()
 	environment = Terrain.environment(map)
 	poison_multiplier = 2.0 if environment=="沼泽" else 1.0
 	var area := Terrain.bounds(map)
@@ -213,6 +231,7 @@ func configure(map: Dictionary, lineup: Array) -> bool:
 		var grid := Vector2i(int(key)%36,floori(int(key)/36.0))
 		if Terrain.contains(map,Vector2(grid)+Vector2(0.5,0.5)):
 			obstacles[grid] = Rect2(STAGE.position+Vector2(grid)*CELL,CELL)
+	originalObstacles = obstacles.duplicate()
 	spawn_pools.clear()
 	roster = lineup.duplicate(true)
 	return reset()
@@ -278,7 +297,7 @@ func try_placement(order: Array,radii: Array) -> Array:
 		next[index] = [candidate,Vector2.RIGHT.rotated(match_rng.randf_range(0,TAU))*speed,unit]
 	return next
 
-func nearby(p: Vector2,r: float) -> Array:
+func nearby(p: Vector2,r: float,withCells:=false) -> Array:
 	var hits := []
 	var local := p-STAGE.position
 	var lo := Vector2i(((local-Vector2.ONE*r)/CELL).floor())
@@ -290,7 +309,7 @@ func nearby(p: Vector2,r: float) -> Array:
 				var box: Rect2 = obstacles[key]
 				var point := p.clamp(box.position,box.end)
 				if point.distance_squared_to(p)<r*r:
-					hits.append(point)
+					hits.append([point,key] if withCells else point)
 	return hits
 
 func resolveCartTiles(b: Ball):
@@ -322,11 +341,15 @@ func resolveCartTiles(b: Ball):
 				wall_impact(b,-normal)
 				b.velocity = b.velocity.bounce(normal)
 				jitterCart(b,normal)
+				blocks.hit(self,b,key,normal)
 				wall_hits += 1
 				contacts.append({"point":b.pos.clamp(tile.position,tile.end),"normal":normal,"tick":ticks})
 
 func resolve_tiles(b: Ball):
-	for point in nearby(b.pos,b.radius):
+	for contact in nearby(b.pos,b.radius,true):
+		# Earlier corrections can move the body along a neighbouring tile.
+		var tile: Rect2 = obstacles[contact[1]]
+		var point: Vector2 = b.pos.clamp(tile.position,tile.end)
 		var n := b.pos.direction_to(point)
 		if n.is_zero_approx() or b.pos.distance_to(point)>=b.radius:
 			continue
@@ -334,6 +357,7 @@ func resolve_tiles(b: Ball):
 		if b.velocity.dot(n)>0:
 			wall_impact(b,n)
 			b.velocity = b.velocity.bounce(n)
+			blocks.hit(self,b,contact[1],-n)
 			wall_hits += 1
 			contacts.append({"point":point,"normal":-n,"tick":ticks})
 
@@ -342,6 +366,9 @@ func _init() -> void:
 
 func reset() -> bool:
 	if not layout.is_empty():
+		layout.walls = originalWalls.duplicate()
+		obstacles = originalObstacles.duplicate()
+		blocks.setup(self)
 		# Godot initializes the global generator once per process. Draw a
 		# fresh seed even when multiple games start in the same frame.
 		match_seed = (randi()<<31) | (randi() & 0x7fffffff)
@@ -354,6 +381,7 @@ func reset() -> bool:
 			for entry in spawns:
 				entry[1] = Vector2.from_angle(match_rng.randf_range(0,TAU))*entry[1].length()
 	carts.clear()
+	brewing.reset()
 	arrows.clear()
 	arrow_hit_tick = -1
 	drains.clear()
@@ -370,6 +398,7 @@ func reset() -> bool:
 		for entry in spawns:
 			var unit = entry[2]
 			var b := Ball.new(entry[0],entry[1])
+			b.status.cfg = rules.effects
 			b.enchant_rng = match_rng
 			b.stats = unitStats(unit)
 			b.stand = unit.get("kind","test")=="test"
@@ -386,6 +415,8 @@ func reset() -> bool:
 			b.team = unit.team
 			b.damage = int(unit.damage)
 			b.cooldown = unit.cd
+			if unit.get("kind","")=="brewing_stand":
+				brewing.setup(b,unit.get("brewSeconds",3.0),STEP)
 			b.skillReadyTick = maxi(1,roundi(b.cooldown/STEP))
 			b.cart = unit.get("kind","test")=="minecart"
 			if b.cart:
@@ -393,6 +424,8 @@ func reset() -> bool:
 				b.velocity = b.velocity.limit_length(b.stats.speedLimit)
 				b.facing = b.velocity.angle()
 				carts.append(b)
+			for id in unit.get("initialEffects",[]):
+				grantEffect(b,id)
 			balls.append(b)
 		return true
 	balls.assign([
@@ -407,9 +440,14 @@ func step() -> void:
 	if finished:
 		return
 	ticks += 1
+	brewing.events.clear()
+	blocks.beginTick(ticks)
 	if end_tick>=0:
 		finished = ticks-end_tick>=DEATH_TICKS
 		return
+	for b in balls:
+		if b.hp>0 and not b.status.active.is_empty():
+			b.status.advance(self,b)
 	for stand in balls:
 		if stand.stand and stand.hp>0 and ticks>=stand.skillReadyTick and not stand.stunned(ticks):
 			for other in balls:
@@ -438,12 +476,23 @@ func step() -> void:
 			if b.trace.size() > TRACE_LENGTH:
 				b.trace.remove_at(0)
 		if b.stunned(ticks) or b.cart:
+			if b.stunned(ticks):
+				blocks.sample(self,b,b.pos)
 			continue
 		if b.trident:
 			update_trident(b)
 			if b.charging or b.dashing:
+				if b.charging:
+					blocks.sample(self,b,b.pos)
 				continue
-		b.pos += b.velocity * STEP
+		var distance := b.velocity.length()*STEP*blocks.maxBoost*b.status.moveScale
+		var slices := maxi(1,ceili(distance/minf(10,b.radius)))
+		for part in slices:
+			blocks.sample(self,b,b.pos)
+			b.pos += b.velocity*(STEP/slices)*b.motionScale()
+			if slices>1:
+				resolve_wall(b)
+				resolve_tiles(b)
 		if not b.recoil.is_zero_approx():
 			var shift := b.recoil.limit_length(1.5)
 			b.pos += shift
@@ -464,20 +513,24 @@ func step() -> void:
 			if not obstacles.is_empty():
 				resolve_tiles(b)
 			resolve_wall(b)
+			if pass_index==2 and not obstacles.is_empty():
+				for correction in 6:
+					if nearby(b.pos,b.radius-0.01).is_empty():
+						break
+					resolve_tiles(b)
+					resolve_wall(b)
 	for b in balls:
 		if b.hp>0 and b.dashing and not b.stunned(ticks):
 			move_dash(b)
 	if not carts.is_empty():
 		moveCarts()
 	move_arrows()
+	brewing.step(self)
 	var attacked := false
 	for b in balls:
 		if b.hp<=0:
 			continue
-		if b.burn_next==ticks and ticks<=b.burn_end:
-			b.pending += roundi(b.burn_rate)
-			b.burn_next += 120
-		attacked = attacked or b.pending>0
+		attacked = attacked or b.pending>0 or b.poisonDamage>0
 	for b in balls:
 		if (b.axe or b.sword or b.bow) and b.hp>0 and not b.stunned(ticks) and aim_and_attack(b):
 			attacked = true
@@ -580,7 +633,7 @@ func moveCarts():
 	var steps := 1
 	for cart in carts:
 		if cart.hp>0 and not cart.stunned(ticks):
-			steps = maxi(steps,ceili(cart.velocity.length()*STEP/8.0))
+			steps = maxi(steps,ceili(minf(cart.stats.speedLimit,cart.velocity.length()*cart.status.moveScale*blocks.maxBoost)*STEP/8.0))
 	for i in steps:
 		for cart in carts:
 			cart.previousPos = cart.pos
@@ -588,7 +641,8 @@ func moveCarts():
 				continue
 			var shift := cart.recoil.limit_length(1.5/steps)
 			cart.recoil -= shift
-			cart.pos += cart.velocity*(STEP/steps)+shift
+			blocks.sample(self,cart,cart.pos)
+			cart.pos += cart.velocity*(STEP/steps)*cart.motionScale()+shift
 			if not cart.velocity.is_zero_approx():
 				cart.facing = cart.velocity.angle()
 			resolve_wall(cart)
@@ -613,12 +667,12 @@ func moveCarts():
 					cart.cartContacts.erase(id)
 					continue
 				if not cart.cartContacts.has(id) and cartContact(cart,enemy,start,finish):
-					var speed := minf(cart.velocity.length(),cart.stats.speedLimit)
+					var speed := minf(cart.velocity.length()*cart.motionScale(),cart.stats.speedLimit)
 					if speed>0:
 						direct_hit(cart,enemy,roundi(snappedf(speed*cart.stats.damageRatio,0.0001)))
-						impulses[enemy] = impulses.get(enemy,Vector2.ZERO)+cart.velocity*cart.stats.impactVelocityRatio
+						impulses[enemy] = impulses.get(enemy,Vector2.ZERO)+cart.velocity*cart.motionScale()*cart.stats.impactVelocityRatio
 						deflectCart(cart,finish,enemy)
-						cart.velocity = cart.velocity.normalized()*minf(cart.stats.speedLimit,speed*(1.0+cart.speedGain))
+						cart.velocity = cart.velocity.normalized()*minf(cart.stats.speedLimit,cart.velocity.length()*(1.0+cart.speedGain))
 						cart.impactPoint = cart.pos
 						cart.impactTick = ticks
 						cart.cartContacts[id] = true
@@ -630,7 +684,7 @@ func moveCarts():
 			cartImpulse(target,impulses[target])
 
 func crit_ready(b: Ball) -> bool:
-	return b.axe and ticks-maxi(0,b.last_attack)>=roundi(b.stats.charge_seconds/STEP)
+	return b.axe and not (b.status.level("blindness")>0 and rules.effects.blindness.disableCrit) and ticks-maxi(0,b.last_attack)>=roundi(b.stats.charge_seconds/STEP)
 
 func nearest_enemy(b: Ball) -> Ball:
 	var target: Ball
@@ -639,7 +693,8 @@ func nearest_enemy(b: Ball) -> Ball:
 		if candidate.hp<=0 or candidate.team==b.team or (candidate.dashing and not b.trident):
 			continue
 		var distance := b.pos.distance_squared_to(candidate.pos)
-		if distance<nearest:
+		var sight := b.status.visibleRange(b.stats.get("tracking",STAGE.size.length()),CELL.x)
+		if distance<nearest and distance<=sight*sight:
 			nearest = distance
 			target = candidate
 	return target
@@ -665,7 +720,7 @@ func aim_and_attack(b: Ball) -> bool:
 	b.last_attack = ticks
 	b.impact = target.pos
 	if b.axe:
-		direct_hit(b,target,roundi(b.damage*(1+b.bonus("sharpness"))*(b.stats.critical_multiplier if b.critical else 1.0)))
+		direct_hit(b,target,roundi(b.status.melee(b.damage)*(1+b.bonus("sharpness"))*(b.stats.critical_multiplier if b.critical else 1.0)))
 	else:
 		sweep(b)
 	return true
@@ -682,30 +737,46 @@ func sweep(b: Ball):
 		var direction := offset.normalized()
 		if offset.length()>b.swing_range or direction.dot(forward)<limit-0.000001:
 			continue
-		var direct := roundi(b.damage*(1+b.bonus("sharpness")))
-		direct_hit(b,enemy,direct)
+		var direct := roundi(b.status.melee(b.damage)*(1+b.bonus("sharpness")))
+		if direct<=0:
+			continue
+		if not direct_hit(b,enemy,direct):
+			continue
 		push(enemy,direction*b.bonus("knockback"))
-		ignite(enemy,b.enchants.get("fire",0),b.bonus("fire"))
+		ignite(enemy,"fire",b.enchants.get("fire",0))
 
-func direct_hit(source: Ball,enemy: Ball,damage: int):
+func direct_hit(source: Ball,enemy: Ball,damage: int) -> bool:
+	if enemy.status.blockAttack(damage):
+		return false
 	enemy.pending += damage
 	if damage>0 and source.hp>0 and source.bonus("mending")>0:
 		drains.append([source,enemy,damage])
+	return true
 
-func ignite(enemy: Ball,level: int,dps: float,seconds:=0.0):
-	if level<=0:
+func grantEffect(b: Ball,id: String,rank:=0,seconds:=0.0,skipLast:=false,potency:=1.0):
+	if b.hp<=0 or not rules.effects.has(id):
 		return
-	var cfg = rules.burn
-	var duration := seconds if seconds>0 else minf(cfg.max_seconds,cfg.base_seconds+(level-1)*cfg.extra_seconds_per_level)
-	if environment=="沙漠":
+	var spec: Dictionary = rules.effects[id]
+	var duration: float = seconds if seconds>0 else spec.seconds
+	if id=="burning" and environment=="沙漠":
 		duration *= 2
-	if environment=="下界":
-		dps *= 2
-	if enemy.burn_end<=ticks:
-		enemy.burn_next = ticks+120
-		enemy.burn_rate = dps
-	enemy.burn_end = maxi(enemy.burn_end,ticks+roundi(duration/STEP))
-	enemy.burn_rate = maxf(enemy.burn_rate,dps)
+	b.status.apply(id,rank if rank>0 else int(spec.level),roundi(duration/STEP),ticks,skipLast,potency)
+
+func ignite(enemy: Ball,source: String,rank:=1):
+	if rank<=0:
+		return
+	var cfg: Dictionary = rules.effects.burning
+	var duration: float = cfg.seconds
+	match source:
+		"fire":
+			duration = cfg.fireAspectSeconds*rank
+		"flame":
+			duration = cfg.flameSeconds
+		"magma":
+			duration = cfg.magmaSeconds
+		"lightning":
+			duration = cfg.lightningSeconds
+	grantEffect(enemy,"burning",1,duration,source in ["fire","flame"])
 
 func push(enemy: Ball,force: Vector2):
 	if enemy.charging or enemy.stunned(ticks) or force.is_zero_approx():
@@ -728,8 +799,9 @@ func wall_impact(b: Ball,outward: Vector2):
 
 func incoming(b: Ball) -> int:
 	if b.executed and b.pending>0:
-		return b.hp
-	return maxi(1,roundi(b.pending*(1-b.bonus("durability")))) if b.pending>0 else 0
+		return b.hp+b.status.shield
+	var scale := (1-b.bonus("durability"))*b.status.protection()
+	return maxi(1,roundi(b.pending*scale)) if b.pending>0 and scale>0 else 0
 
 func heal(b: Ball,amount: float):
 	var gained := mini(b.max_hp-b.hp,roundi(amount*(2 if environment=="丛林" else 1)))
@@ -746,18 +818,27 @@ func settle_damage():
 		var source: Ball = hit[0]
 		var target: Ball = hit[1]
 		var fraction := float(hit[2])/target.pending
-		var actual := mini(target.hp,incoming(target))*fraction
+		var actual := mini(target.hp+target.status.shield,incoming(target))*fraction
 		healing[source] = healing.get(source,0.0)+actual*source.bonus("mending")
 	drains.clear()
 	var survivors := {}
 	for b in balls:
 		var before := b.hp
-		b.hp = before-incoming(b)
-		heal(b,healing.get(b,0.0))
+		var poison := 0
+		if b.poisonDamage>0:
+			var available := maxi(0,b.hp+b.status.shield-int(rules.effects.poison.floorHp))
+			poison = mini(available,roundi(b.poisonDamage*b.status.protection()*(1-b.bonus("durability"))))
+		var total := incoming(b)+poison
+		var absorbed := mini(total,b.status.shield)
+		b.status.shield -= absorbed
+		b.hp = before-total+absorbed
+		b.pending = 0
+		b.poisonDamage = 0
+		if not b.executed:
+			heal(b,healing.get(b,0.0))
 		b.hp = maxi(b.hp,0)
-		if b.pending>0:
+		if total>0:
 			b.previous_hp = before
-			b.pending = 0
 			b.hit_tick = ticks
 			if b.hp==0:
 				b.death_tick = ticks
@@ -843,6 +924,9 @@ func update_trident(b: Ball):
 		return
 	var target := nearest_enemy(b)
 	if target==null:
+		if b.charging:
+			b.charging = false
+			b.velocity = b.roam
 		return
 	b.facing = (target.pos-b.pos).angle()
 	if not b.charging and ticks-b.ready_from>=roundi(b.interval()/STEP):
@@ -885,6 +969,13 @@ func blocked(p: Vector2,r: float) -> bool:
 func move_dash(b: Ball):
 	var start := b.pos
 	var delta := b.velocity*STEP
+	if not blocks.fields.is_empty():
+		var slices := maxi(1,ceili(delta.length()*blocks.maxBoost/8.0))
+		delta = Vector2.ZERO
+		for i in slices:
+			delta += b.velocity*(STEP/slices)*blocks.sample(self,b,start+delta)
+			if blocked(start+delta,b.radius):
+				break
 	if ticks%2==0 or ticks==b.last_attack:
 		b.dash_trail.append({"pos":start,"tick":ticks,"dir":b.facing})
 	# At max speed a step is 12.5 px. Subdivide for higher custom speeds.
@@ -917,19 +1008,24 @@ func move_dash(b: Ball):
 		elif point.distance_to(target.pos)>b.radius+target.radius:
 			continue
 		b.dash_hits[id] = true
-		direct_hit(b,target,b.dash_damage())
+		if not direct_hit(b,target,b.dash_damage()):
+			continue
 		if b.bonus("channeling")>0:
 			target.lightning_tick = ticks
 			target.lightning_pos = target.pos
 			target.pending += int(b.bonus("channeling"))
-			ignite(target,1,b.stats.fire_dps,b.stats.fire_seconds)
+			ignite(target,"lightning")
 	if wall:
 		wall_hits += 1
 	elif b.dash_steps>0:
 		return
 	b.dashing = false
 	b.stop_tick = ticks
+	var touched := nearby(b.pos,b.radius+0.05,true) if wall else []
+	var pointOfImpact := b.pos
 	leave_dash(b,wall)
+	for contact in touched:
+		blocks.hit(self,b,contact[1],contact[0].direction_to(pointOfImpact))
 	b.ready_from = ticks
 	b.repeat_tick = ticks+18
 
@@ -986,7 +1082,7 @@ func draw_bow(b: Ball):
 	b.draw_progress = 0
 	arrows.append({"source":b,"pos":b.pos,"direction":Vector2.from_angle(b.facing),
 		"damage":roundi(b.damage*(1+b.bonus("power"))),"punch":b.bonus("punch"),
-		"level":b.enchants.get("flame",0),"dps":b.bonus("flame")})
+		"level":b.enchants.get("flame",0)})
 
 # Return the fraction of a segment at first entry, or 2 for a miss.
 static func box_entry(p: Vector2,delta: Vector2,box: Rect2) -> float:
@@ -1046,8 +1142,9 @@ func move_arrows():
 			continue
 		arrow_hit_tick = ticks
 		source.bow_hits += 1
-		direct_hit(source,target,shot.damage)
-		ignite(target,shot.level,shot.dps)
+		if not direct_hit(source,target,shot.damage):
+			continue
+		ignite(target,"flame",shot.level)
 		if shot.punch>0:
 			push(target,direction*shot.punch)
 		elif not target.stunned(ticks):

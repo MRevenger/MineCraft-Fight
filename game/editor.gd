@@ -4,12 +4,17 @@ signal leave
 signal saved(data)
 const Terrain = preload("res://game/terrain.gd")
 const MODES := [["平面填充","圆形填充","圆形边框","矩形边框","单个放置"],["单个删除","框选删除"],["单个选择","区域选择","多个选择"]]
+const Rules = preload("res://game/block-rules.gd")
+const PLANES := ["walls","floor","texts","fields"]
 var board
 var title
 var layers := []
 var modes := []
 var tools := []
 var blocks
+const GROUPS := ["全部","交互","非交互","建筑","装饰","光影"]
+var group := "全部"
+var groupButtons := []
 var icons
 var search
 var block_label
@@ -94,7 +99,8 @@ func open(data,is_new):
 	button(Rect2(1130,17,128,46),"取消",cancel,null,18)
 	panel(Rect2(20,96,902,585),Color("314558"))
 	panel(Rect2(21,97,900,46),Color("172535"))
-	env_label = text(Rect2(39,99,555,40),"",16,ACCENT,0)
+	env_label = text(Rect2(39,99,402,40),"",16,ACCENT,0)
+	button(Rect2(453,102,139,36),"方块参数",openRules,null,16)
 	grid_button = button(Rect2(606,102,80,36),"网格",func():
 		board.show_grid = not board.show_grid
 		board.queue_redraw()
@@ -107,6 +113,8 @@ func open(data,is_new):
 	canvas.clip_contents = true
 	board = put(Board.new(),Rect2(0,0,900,537),canvas)
 	board.editable = true
+	board.startPreview()
+	board.set_process(true)
 	board.data = data.duplicate(true)
 	board.mouse_exited.connect(func():
 		board.hover = Board.NONE
@@ -115,13 +123,10 @@ func open(data,is_new):
 	board.changed.connect(refresh)
 	board.text_clicked.connect(edit_text)
 	panel(Rect2(940,96,318,685),Color("172535"))
-	for i in 3:
-		layers.append(button(Rect2(952+i*100,105,94,39),["障碍层","地面层","文字层"][i],func():
-			board.layer = ["walls","floor","texts"][i]
-			board.reset_tool()
-			if i==2:
-				edit_text(-1,Board.NONE)
-		,null,17))
+	for i in PLANES.size():
+		layers.append(button(Rect2(951+[0,2,3,1][i]*75,105,71,39),["障碍层","背景层","文字层","交互层"][i],func():
+			changeLayer(PLANES[i])
+		,null,15))
 	for i in 3:
 		modes.append(button(Rect2(952+i*100,155,94,43),["放置","删除","选择"][i],func(): set_mode(i),null,18))
 	for i in 5:
@@ -134,7 +139,13 @@ func open(data,is_new):
 		,null,17))
 	search = field(Rect2(952,349,294,42),"","搜索方块名称 / ID")
 	search.text_changed.connect(filter)
-	icons = put(ItemList.new(),Rect2(952,401,294,305))
+	for i in GROUPS.size():
+		var tab = button(Rect2(952+i%3*100,399+floori(i/3.0)*37,94,33),GROUPS[i],func():
+			group = GROUPS[i]
+			filter(search.text)
+		,null,16)
+		groupButtons.append(tab)
+	icons = put(ItemList.new(),Rect2(952,476,294,230))
 	icons.fixed_icon_size = Vector2i(40,40)
 	icons.max_columns = 5
 	icons.fixed_column_width = 46
@@ -143,12 +154,12 @@ func open(data,is_new):
 	icons.item_selected.connect(func(i): select_block(icons.get_item_metadata(i)))
 	current = picture(Rect2(957,722,40,40),Board.tile(board.block))
 	block_label = text(Rect2(1009,718,230,46),"",18,ACCENT,0)
-	palette = modes+tools+[icons,search,current,block_label]
+	palette = modes+tools+groupButtons+[icons,search,current,block_label]
 	panel(Rect2(20,692,902,89),Color("172535"))
-	text(Rect2(36,700,76,38),"快捷栏",16,SUB,0)
-	recents = ["stone_bricks","grass_block","oak_log","moss_block","sand","amethyst_block","sea_lantern","obsidian"]
+	text(Rect2(36,700,76,38),"功能块",16,SUB,0)
+	recents = Rules.SPECS.keys()
 	for i in recents.size():
-		var n = button(Rect2(112+i*48,698,43,43),"",func(): select_block(recents[i]))
+		var n = button(Rect2(112+i*48,698,43,43),"",func(): pickFunctional(recents[i]))
 		n.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		n.expand_icon = true
 		tray.append(n)
@@ -176,11 +187,31 @@ func scale_view(ratio):
 	board.queue_redraw()
 	refresh()
 
+func changeLayer(plane):
+	board.layer = plane
+	group = "交互" if plane=="fields" else "全部"
+	if plane=="fields" and board.block not in Rules.FIELDS:
+		board.block = Rules.FIELDS[0]
+	search.text = ""
+	filter("")
+	board.reset_tool()
+	if plane=="texts":
+		edit_text(-1,Board.NONE)
+
+func pickFunctional(id):
+	board.block = id
+	changeLayer("fields" if id in Rules.FIELDS and (board.layer=="fields" or id not in Rules.SOLIDS) else "walls")
+	set_mode(0)
+	board.shape = Board.SINGLE
+	board.reset_tool()
+
 func select_block(id):
 	board.block = id
-	if not recents.has(id):
-		recents.push_front(id)
-		recents.pop_back()
+	if group=="交互":
+		if board.layer!="fields" and id not in Rules.SOLIDS:
+			changeLayer("fields")
+		elif board.layer=="floor":
+			changeLayer("walls")
 	if board.layer=="texts":
 		board.layer = "walls"
 		set_mode(0)
@@ -288,12 +319,33 @@ func set_mode(i):
 
 func filter(q):
 	icons.clear()
-	for id in Board.NAMES:
-		if not q.strip_edges().is_empty() and not (id+Board.NAMES[id]).contains(q.strip_edges().to_lower()):
+	for i in GROUPS.size():
+		highlight(groupButtons[i],GROUPS[i]==group)
+		groupButtons[i].disabled = board.layer=="fields" and i!=1
+	var aliases = {"glowstone":"萤石","slime_block":"粘液块","ice":"冰块","magma_block":"岩浆块"}
+	var order = Board.NAMES.keys()
+	if group=="光影":
+		var featured = ["lantern","soul_lantern","copper_lantern","torch","soul_torch","amethyst_cluster","sea_lantern","glowstone","shroomlight","end_rod"]
+		for id in featured:
+			order.erase(id)
+		order = featured+order
+	for id in order:
+		if group=="非交互":
+			if Rules.SPECS.has(id):
+				continue
+		elif group!="全部" and Rules.category(id)!=group:
+			continue
+		if board.layer=="fields" and id not in Rules.FIELDS:
+			continue
+		if not q.strip_edges().is_empty() and not (id+Board.NAMES[id]+aliases.get(id,"")).contains(q.strip_edges().to_lower()):
 			continue
 		var i = icons.add_item("",Board.tile(id))
 		icons.set_item_metadata(i,id)
-		icons.set_item_tooltip(i,Board.NAMES[id]+"  /  "+id)
+		var tip = Board.NAMES[id]+"  /  "+id
+		if Rules.SPECS.has(id):
+			var plane = "障碍层 / 交互层" if id=="magma_block" else ("交互层" if id in Rules.FIELDS else "障碍层")
+			tip += "\n"+plane+" · "+Rules.TIPS[id]
+		icons.set_item_tooltip(i,tip)
 		if id==board.block:
 			icons.select(i)
 
@@ -309,11 +361,11 @@ func refresh():
 			text_list.set_item_custom_fg_color(index,Color(item.color))
 		if board.active_text>=0:
 			text_list.select(board.active_text)
-	for i in 3:
-		highlight(layers[i],board.layer==["walls","floor","texts"][i])
+	for i in layers.size():
+		highlight(layers[i],board.layer==PLANES[i])
 	for i in tray.size():
 		tray[i].icon = Board.tile(recents[i])
-		tray[i].tooltip_text = Board.NAMES[recents[i]]
+		tray[i].tooltip_text = Board.NAMES[recents[i]]+" · "+Rules.TIPS[recents[i]]
 		highlight(tray[i],board.block==recents[i])
 	zoom_label.text = "%d%%" % roundi(board.zoom*100)
 	highlight(grid_button,board.show_grid)
@@ -333,7 +385,66 @@ func refresh():
 		a.visible = not writing and board.mode==2
 		a.disabled = board.selected.is_empty()
 	block_label.text = Board.NAMES[board.block]+("   %d°" % (board.turns*90) if board.mode==0 else "")
-	status.text = "已选 %d" % board.selected.size() if actions[0].visible else "障碍 %d     地面 %d     文字 %d" % [board.data.walls.size(),board.data.floor.size(),board.data.texts.size()]
+	status.text = "已选 %d" % board.selected.size() if actions[0].visible else "障碍 %d    交互 %d    背景 %d    文字 %d" % [board.data.walls.size(),board.data.get("fields",{}).size(),board.data.floor.size(),board.data.texts.size()]
+
+func openRules():
+	if is_instance_valid(settings):
+		return
+	settings = put(ColorRect.new(),Rect2(0,0,1280,800))
+	settings.color = Color(0,0,0,0.74)
+	panel(Rect2(107,51,1066,698),Color("365365"),settings)
+	panel(Rect2(109,53,1062,694),Color("101c2b"),settings)
+	text(Rect2(139,66,375,50),"方块参数",26,Color.WHITE,0,settings)
+	text(Rect2(475,70,662,46),"当前地图  /  "+title.text,17,SUB,2,settings)
+	var inputs := {}
+	for i in recents.size():
+		var id = recents[i]
+		var pos := Vector2(133+i%2*514,128+floori(i/2.0)*132)
+		panel(Rect2(pos,Vector2(500,122)),Color("1d2d40"),settings)
+		panel(Rect2(pos,Vector2(4,122)),Color(Rules.COLORS[id]),settings)
+		var icon = picture(Rect2(pos+Vector2(16,10),Vector2(32,32)),Board.tile(id))
+		icon.reparent(settings,false)
+		text(Rect2(pos+Vector2(60,5),Vector2(162,40)),Board.NAMES[id],20,Color.WHITE,0,settings)
+		var layerName = "障碍层 · 交互层" if id=="magma_block" else ("交互层" if id in Rules.FIELDS else "障碍层")
+		text(Rect2(pos+Vector2(250,5),Vector2(230,40)),layerName,15,Color(Rules.COLORS[id]),2,settings)
+		text(Rect2(pos+Vector2(16,42),Vector2(474,28)),Rules.TIPS[id],15,SUB,0,settings)
+		var values = Rules.values(board.data,id)
+		inputs[id] = {}
+		var specs = Rules.SPECS[id]
+		if id=="magma_block":
+			var cfg = preload("res://game/simulation.gd").rules.effects.burning
+			text(Rect2(pos+Vector2(16,74),Vector2(464,37)),"着火    %s 点 / 秒    持续 %s 秒" % [str(cfg.amount*20.0/cfg.intervalTicks),str(cfg.magmaSeconds)],16,SOFT,0,settings)
+		for j in specs.size():
+			var spec = specs[j]
+			var w = 480.0/specs.size()
+			var p = pos+Vector2(15+j*w,74)
+			var labelWidth = 65 if specs.size()==3 else 128
+			var label = ["伤害","半径","推力"][j] if specs.size()==3 else spec[1]
+			text(Rect2(p,Vector2(labelWidth,37)),label,16,SOFT,0,settings)
+			var fieldBox = spin(Rect2(p+Vector2(labelWidth,0),Vector2(minf(148,w-labelWidth-8),37)),values[spec[0]],spec[3],spec[4])
+			fieldBox.reparent(settings,false)
+			fieldBox.tooltip_text = spec[1]
+			inputs[id][spec[0]] = fieldBox
+	button(Rect2(135,675,186,48),"恢复默认",func():
+		for id in inputs:
+			for spec in Rules.SPECS[id]:
+				inputs[id][spec[0]].value = spec[2]
+	,settings,18)
+	button(Rect2(750,675,180,48),"取消",settings.queue_free,settings,18)
+	var applyButton = button(Rect2(946,675,194,48),"应用参数",func():
+		var rules := {}
+		for id in inputs:
+			rules[id] = {}
+			for key in inputs[id]:
+				var input = inputs[id][key]
+				input.apply()
+				rules[id][key] = int(input.value)
+		board.checkpoint()
+		board.data.blockRules = rules
+		board.reset_tool()
+		settings.queue_free()
+	,settings,18)
+	applyButton.add_theme_stylebox_override("normal",surface(Color("107867"),Color("2abfa4")))
 
 func open_settings():
 	if is_instance_valid(settings):

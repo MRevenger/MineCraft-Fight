@@ -10,7 +10,8 @@ const SWORD := {"id":"iron_sword","kind":"iron_sword","name":"铁剑","hp":1000,
 const BOW := {"id":"bow","kind":"bow","name":"弓","hp":1000,"damage":50,"cd":1.5,"speed":100}
 const TRIDENT := {"id":"trident","kind":"trident","name":"三叉戟","hp":1000,"damage":0,"cd":3.0,"speed":100}
 const CART := {"id":"minecart","kind":"minecart","name":"矿车","hp":500,"damage":0,"cd":0.0,"speed":50}
-var presets := [TEST.duplicate(),AXE.duplicate(),SWORD.duplicate(),BOW.duplicate(),TRIDENT.duplicate(),CART.duplicate()]
+const BREWER := {"id":"brewing_stand","kind":"brewing_stand","name":"酿造台","hp":1000,"damage":0,"cd":5.0,"brewSeconds":3.0,"speed":100}
+var presets := [TEST.duplicate(),AXE.duplicate(),SWORD.duplicate(),BOW.duplicate(),TRIDENT.duplicate(),CART.duplicate(),BREWER.duplicate()]
 var teams := [{"diamond_axe":2},{"iron_sword":2}]
 var writable := true
 
@@ -83,13 +84,25 @@ func load_data():
 				cart.name = "矿车 · 默认"
 		presets.append(cart)
 
+	if data.get("combat_version",0)<11:
+		addBrewer()
+
+func addBrewer():
+	var item := BREWER.duplicate()
+	for p in presets:
+		if p.get("kind","")==item.kind or p.id==item.id:
+			return
+		if p.name==item.name:
+			item.name = "酿造台 · 默认"
+	presets.append(item)
+
 func save() -> bool:
 	if not writable:
 		return false
 	var file := FileAccess.open(path+".tmp",FileAccess.WRITE)
 	if file==null:
 		return false
-	file.store_string(JSON.stringify({"combat_version":10,"maps":maps,"presets":presets,"teams":teams}))
+	file.store_string(JSON.stringify({"combat_version":11,"maps":maps,"presets":presets,"teams":teams}))
 	file.flush()
 	var ok := file.get_error()==OK
 	file.close()
