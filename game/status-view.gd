@@ -30,8 +30,8 @@ static func details(id: String,spec: Dictionary) -> String:
 	match id:
 		"speed": return "移动速度提高 %s%%" % String.num(amount*100,1)
 		"slowness": return "移动速度降低 %s%%" % String.num(minf(100,amount*100),1)
-		"strength": return "近战基础伤害增加 %d" % amount
-		"weakness": return "近战基础伤害减少 %d" % amount
+		"strength": return "近战基础伤害提高 %s%%" % String.num(spec.get("ratioPerLevel",0.3)*rank*100,1)
+		"weakness": return "近战基础伤害降低 %s%%" % String.num(minf(80,spec.get("ratioPerLevel",0.3)*rank*100),1)
 		"resistance": return "受到伤害降低 %s%%" % String.num(minf(100,amount*100),1)
 		"absorption": return "获得 %d 点临时吸收生命" % amount
 		"fire_resistance": return "免疫着火伤害，保留火焰计时"

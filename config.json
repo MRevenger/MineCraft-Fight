@@ -188,8 +188,8 @@
   "effects": {
     "speed": {"level": 1, "seconds": 30, "perLevel": 0.20},
     "slowness": {"level": 1, "seconds": 15, "perLevel": 0.15},
-    "strength": {"level": 1, "seconds": 20, "perLevel": 150},
-    "weakness": {"level": 1, "seconds": 10, "perLevel": 200},
+    "strength": {"level": 1, "seconds": 20, "ratioPerLevel": 0.3},
+    "weakness": {"level": 1, "seconds": 10, "ratioPerLevel": 0.3},
     "resistance": {"level": 1, "seconds": 20, "perLevel": 0.20},
     "regeneration": {"level": 1, "seconds": 15, "amount": 50, "intervalTicks": 50},
     "absorption": {"level": 1, "seconds": 30, "perLevel": 200},

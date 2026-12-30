@@ -11,7 +11,7 @@
 | 状态 | 公式与适配 |
 |---|---|
 | [速度](https://minecraft.wiki/w/Speed) / [缓慢](https://minecraft.wiki/w/Slowness) | 每级移速分别 +20% 和 −15%，两项相乘，最低为 0。仅影响常规移动，保留动量，三叉戟冲刺沿用独立速度。 |
-| [力量](https://minecraft.wiki/w/Strength) / [虚弱](https://minecraft.wiki/w/Weakness) | 每级分别 +150 和 −200 近战基础伤害，最低为 0。适用于剑和斧，随后计算锋利与暴击。弓、速度决定伤害的冲刺和矿车、环境伤害不受影响。 |
+| [力量](https://minecraft.wiki/w/Strength) / [虚弱](https://minecraft.wiki/w/Weakness) | 本游戏按近战基础伤害的比例调整，每级力量提高 30%，每级虚弱降低 30%，可通过 `ratioPerLevel` 调整。两者先相抵，净减幅最多 80%，原本有伤害的攻击至少保留 1 点基础伤害。适用于剑和斧，随后计算锋利与暴击。弓、速度决定伤害的冲刺和矿车、环境伤害不受影响。 |
 | [抗性提升](https://minecraft.wiki/w/Resistance) | 每级减伤 20%，V 级免伤，与耐久乘算。盔甲架的测试处决例外。 |
 | [生命恢复](https://minecraft.wiki/w/Regeneration) | 每次回复 50 点，I、II、III 级间隔分别为 50、25、12 刻。 |
 | [伤害吸收](https://minecraft.wiki/w/Absorption) | 每级 200 点金心，先于生命消耗，治疗不补充，过期移除。 |

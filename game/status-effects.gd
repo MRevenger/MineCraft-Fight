@@ -84,7 +84,9 @@ func advance(sim,b):
 func melee(base: float) -> float:
 	if active.is_empty():
 		return base
-	return maxf(0,base+cfg.strength.perLevel*level("strength")-cfg.weakness.perLevel*level("weakness"))
+	var bonus := float(cfg.strength.get("ratioPerLevel",0.3))*level("strength")
+	var penalty := float(cfg.weakness.get("ratioPerLevel",0.3))*level("weakness")
+	return maxf(minf(base,1.0),base*maxf(0.2,1.0+bonus-penalty))
 
 func protection() -> float:
 	return maxf(0,1.0-level("resistance")*cfg.resistance.perLevel) if active.has("resistance") else 1.0
