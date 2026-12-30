@@ -128,7 +128,7 @@ func _ready():
 	setup_theme()
 	read_options()
 	db.load_data()
-	if db.path==Library.DEFAULT_SAVE:
+	if db.path==Library.DEV_SAVE:
 		configPath = Tuning.configPath()
 	Tuning.loadPresets(configPath,db)
 	home()
@@ -203,7 +203,7 @@ func home():
 	button(Rect2(350,516,580,62),"设置",settings,page,26)
 	button(Rect2(350,598,284,56),"地图编辑器",func(): edit(-1))
 	button(Rect2(646,598,284,56),"退出游戏",get_tree().quit)
-	text(Rect2(18,748,500,44),"MineCraft Fight   v0.4.0",19,Color.WHITE,0)
+	text(Rect2(18,748,500,44),"MineCraft Fight   DEV",19,Color.WHITE,0)
 	if not db.writable:
 		text(Rect2(120,660,1040,50),"存档无法读取，当前为只读模式",21,GOLD)
 

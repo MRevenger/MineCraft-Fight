@@ -1,18 +1,11 @@
 extends RefCounted
 
-const LANTERN = preload("res://art/mc/lantern.png")
-const SOUL = preload("res://art/mc/soul_lantern.png")
 const CART = preload("res://art/mc/minecart-entity.png")
 const RAIL = preload("res://art/mc/rail.png")
 const COLORS := {
 	"洞穴":"ffb457","下界":"ff572e","末地":"cd89ff","紫水晶洞":"e395ff",
 	"草地":"ffeeb0","沙漠":"ffd383","森林":"baff80","丛林":"d3ff64",
 	"沼泽":"88f3b2","海底神殿":"6dfff7","极地":"b2edff"
-}
-const LUMINOUS := {
-	"glowstone":"ffcc64","sea_lantern":"87fffc","shroomlight":"ff9f47",
-	"amethyst_cluster":"ef9cff","lantern":"ffbc57","soul_lantern":"5efbff",
-	"torch":"ffa745","magma_block":"ff6328","jack_o_lantern":"ffb135"
 }
 
 static func softLight() -> GradientTexture2D:
@@ -40,21 +33,6 @@ static func atmosphere(view):
 	var box := Rect2(sim.STAGE.position+area.position*sim.CELL,area.size*sim.CELL)
 	var time: float = sim.ticks*sim.STEP
 	var circular: bool = sim.layout.circle
-	for i in 6:
-		var angle := TAU*i/6.0
-		var pos := box.get_center()+Vector2.from_angle(angle)*(box.size.x*0.5+15)
-		if not circular:
-			pos = box.position+Vector2((0.16+0.34*(i%3))*box.size.x,-15 if i<3 else box.size.y+15)
-		var pulse := 0.92+0.05*sin(time*7+i)+0.03*sin(time*13+i*5)
-		light(view,pos,166*pulse,Color(tint,0.29))
-		light(view,pos,51*pulse,Color(tint,0.48))
-		var lamp := SOUL if theme in ["海底神殿","极地","紫水晶洞","末地","沼泽"] else LANTERN
-		var lampColor := Color(1.85,0.9,1.4) if theme in ["紫水晶洞","末地"] else Color.WHITE
-		view.draw_texture_rect(lamp,Rect2(pos-Vector2(24,28),Vector2(48,48)),false,lampColor)
-		for j in 4:
-			var t := fposmod(time*0.64+j*0.24+i*0.31,1)
-			var q := pos+Vector2(14*sin(i+j*2+t*4)*t,-10-39*t)
-			view.draw_rect(Rect2(q.round(),Vector2.ONE*3),Color(tint,1-t))
 	for i in 58:
 		var t := fposmod(time*(0.08+0.019*(i%5))+0.618*i,1)
 		var w := fposmod(0.413*i+sin(time*0.7+i)*0.032,1)

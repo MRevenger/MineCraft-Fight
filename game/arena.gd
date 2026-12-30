@@ -36,10 +36,8 @@ const SWEEP = [preload("res://art/fx/sweep_0.png"),
 const ENCHANT_NAMES = {"fortune":"大运","channeling":"引雷","riptide":"激流","loyalty":"忠诚","impaling":"穿刺","sharpness":"锋利","durability":"耐久","sweeping":"横扫之刃","fire":"火焰附加","knockback":"击退","looting":"抢夺","mending":"经验修补","power":"力量","punch":"冲击","flame":"火矢","infinity":"无限","efficiency":"效率"}
 var fire_audio := AudioStreamPlayer.new()
 const SPARK = preload("res://art/fx/critical_hit.png")
-const TORCH = preload("res://art/mc/TORCH.png")
+var blockEffects := preload("res://game/block-effects.gd").new()
 const Hearts = preload("res://game/hearts.gd")
-const LAMPS = [Vector2(256,44), Vector2(1024,44), Vector2(256,760),
-	Vector2(1024,760), Vector2(32,400), Vector2(1248,400)]
 const MINT := Color("60f4cc")
 const AMBER := Color("ffbc59")
 const WHITE := Color("eff6ff")
@@ -56,7 +54,7 @@ var end_player: AudioStreamPlayer
 var end_time := 0
 var rate_until := 0
 var font := SystemFont.new()
-var glow: Texture2D
+
 var room: Texture2D
 var hearts: Array
 var heart_outline: Texture2D
@@ -84,12 +82,7 @@ func _ready() -> void:
 	add_child(backdrop)
 	fit_camera()
 	font.font_names = PackedStringArray(["Microsoft YaHei", "Noto Sans CJK SC", "PingFang SC"])
-	var img := Image.create(120, 120, false, Image.FORMAT_RGBA8)
-	for y in 120:
-		for x in 120:
-			var k := maxf(0.0, 1.0 - Vector2(x-60, y-60).length() / 60.0)
-			img.set_pixel(x,y, Color(1.0, 0.48, 0.08, k*k*0.55))
-	glow = ImageTexture.create_from_image(img)
+	blockEffects.collect(sim.layout)
 
 func _physics_process(_delta: float) -> void:
 	if frozen:
@@ -116,6 +109,7 @@ func advance():
 	if sim.finished:
 		return
 	sim.step()
+	blockEffects.advance(self)
 	if sim.end_tick==sim.ticks:
 		end_time = Time.get_ticks_msec()
 		end_player = Sfx.play(self,Sfx.END,-6)
@@ -153,7 +147,7 @@ func advance():
 			Sfx.play(self,preload("res://art/fx/anvil_land.ogg"),-12)
 			lastClang = sim.ticks
 		if cart.hp>0 and not cart.stunned(sim.ticks):
-			fastest = maxf(fastest,cart.velocity.length())
+			fastest = maxf(fastest,cart.velocity.length()*cart.fieldScale)
 	if fastest>0 and sim.end_tick<0:
 		rollingAudio.pitch_scale = clampf(0.85+0.23*log(1+fastest/100),0.85,1.8)
 		if not rollingAudio.playing:
@@ -222,22 +216,13 @@ func _input(event: InputEvent) -> void:
 func draw_background():
 	backdrop.draw_texture_rect(room, Rect2(0,0,1280,800), false)
 	if not sim.layout.is_empty():
-		Board.paint(backdrop,sim.layout,sim.STAGE)
-		for plane in ["walls","floor"]:
-			for key in sim.layout[plane]:
-				var id = sim.layout[plane][key]
-				if not Effects.LUMINOUS.has(id):
-					continue
-				var cell := Vector2(Board.coords(key))+Vector2.ONE*0.5
-				if sim.Terrain.contains(sim.layout,cell):
-					var p := sim.STAGE.position+cell*sim.CELL
-					backdrop.draw_texture_rect(lightTexture,Rect2(p-Vector2.ONE*80,Vector2.ONE*160),false,Color(Color(Effects.LUMINOUS[id]),0.33))
+		Board.paint(backdrop,sim.layout,sim.STAGE,sim.blocks.pistons)
 
 func _draw() -> void:
 	draw_set_transform_matrix(get_arena_transform())
 	Effects.atmosphere(self)
-	for i in LAMPS.size():
-		draw_lamp(LAMPS[i], i)
+	blockEffects.lights(self,sim.STAGE.position,sim.CELL.x,sim.ticks*sim.STEP)
+	blockEffects.burst(self)
 	if not sim.layout.is_empty():
 		var area := Simulation.Terrain.bounds(sim.layout)
 		var bottom := sim.STAGE.position+Vector2(area.get_center().x,area.end.y)*sim.CELL
@@ -460,22 +445,6 @@ func get_arena_transform() -> Transform2D:
 
 func hud_transform() -> Transform2D:
 	return Transform2D.IDENTITY
-
-func draw_lamp(p: Vector2, index: int) -> void:
-	var frame := int(sim.ticks / 10.0) + index * 7
-	var size := 218 + 10 * (frame % 4)
-	draw_texture_rect(glow, Rect2(p-Vector2(size/2.0,size/2.0+19), Vector2(size,size)), false)
-	var base := p - Vector2(0,16)
-	draw_texture_rect_region(TORCH, Rect2(base-Vector2(6,4),Vector2(12,60)), Rect2(112,96,32,160))
-	for j in 3:
-		var h := 10 + ((frame * (j+1) + j) % 5) * 2 + (8 if j==1 else 0)
-		var x := (j-1)*6
-		draw_rect(Rect2(base+Vector2(x-4,-h),Vector2(8,h)),Color("f47323"))
-		draw_rect(Rect2(base+Vector2(x-3,-h+5),Vector2(6,h-5)),Color("ffcb36"))
-	draw_rect(Rect2(base-Vector2(5,10),Vector2(10,10)),Color("fff4a4"))
-	for j in 3:
-		var rise := (frame * 3 + j*11) % 32
-		draw_rect(Rect2(base+Vector2(8*sin(frame*0.4+j*2),-20-rise),Vector2(3,3)),Color(AMBER,1.0-rise/32.0))
 
 func draw_bar(start: Vector2, fraction: float, tint: Color):
 	var amount := clampf(fraction,0,1)*16

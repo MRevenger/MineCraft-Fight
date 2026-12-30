@@ -1,7 +1,7 @@
 extends RefCounted
 
-const DEFAULT_SAVE := "user://fight.json"
-var path := DEFAULT_SAVE
+const DEV_SAVE := "user://fight-dev.json"
+var path := DEV_SAVE
 const Terrain = preload("res://game/terrain.gd")
 var maps := []
 const TEST := {"id":"test","kind":"test","name":"盔甲架","hp":3000,"damage":0,"cd":45.0,"speed":300}
@@ -20,9 +20,12 @@ func _init():
 		maps.append(Terrain.template(i))
 
 func load_data():
-	if not FileAccess.file_exists(path):
+	var sourcePath := path
+	if path==DEV_SAVE and not FileAccess.file_exists(path):
+		sourcePath = "user://fight.json"
+	if not FileAccess.file_exists(sourcePath):
 		return
-	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var data = JSON.parse_string(FileAccess.get_file_as_string(sourcePath))
 	if not data is Dictionary or not data.get("maps") is Array or not data.get("presets") is Array or not data.get("teams") is Array:
 		writable = false
 		return

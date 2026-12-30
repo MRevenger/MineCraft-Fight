@@ -654,5 +654,6 @@ const NAMES = {
 	"yellow_stained_glass": "黄色染色玻璃",
 	"yellow_stained_glass_pane": "黄色染色玻璃板",
 	"yellow_terracotta": "黄色陶瓦",
-	"yellow_wool": "黄色羊毛"
+	"yellow_wool": "黄色羊毛",
+	"magma_block": "岩浆块"
 }

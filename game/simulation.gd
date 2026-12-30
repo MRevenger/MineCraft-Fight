@@ -23,6 +23,9 @@ class Ball:
 	func cartHalfSize() -> Vector2:
 		return Vector2(radius,radius*9.0/11.0)
 
+	var fieldId := ""
+	var fieldScale := 1.0
+	var slimeTick := -1
 	var cart := false
 	var speedGain := 0.0
 	var cartContacts := {}
@@ -72,7 +75,7 @@ class Ball:
 		return stats.charge_seconds/(1+bonus("riptide"))
 
 	func dash_damage() -> int:
-		var ratio := inverse_lerp(stats.min_speed,stats.max_speed,dash_speed)
+		var ratio := inverse_lerp(stats.min_speed,stats.max_speed,dash_speed*fieldScale)
 		return roundi(lerpf(stats.min_damage,stats.max_damage,maxf(0,ratio)))
 
 	var bow := false
@@ -180,6 +183,9 @@ var ticks := 0
 var wall_hits := 0
 var ball_hits := 0
 var layout := {}
+var originalWalls := {}
+var originalObstacles := {}
+var blocks := preload("res://game/block-world.gd").new()
 var environment := "洞穴"
 var poison_multiplier := 1.0
 var spawns := []
@@ -198,7 +204,8 @@ var arrow_hit_tick := -1
 var carts: Array[Ball] = []
 
 func configure(map: Dictionary, lineup: Array) -> bool:
-	layout = map
+	layout = map.duplicate(true)
+	originalWalls = map.walls.duplicate()
 	environment = Terrain.environment(map)
 	poison_multiplier = 2.0 if environment=="沼泽" else 1.0
 	var area := Terrain.bounds(map)
@@ -213,6 +220,7 @@ func configure(map: Dictionary, lineup: Array) -> bool:
 		var grid := Vector2i(int(key)%36,floori(int(key)/36.0))
 		if Terrain.contains(map,Vector2(grid)+Vector2(0.5,0.5)):
 			obstacles[grid] = Rect2(STAGE.position+Vector2(grid)*CELL,CELL)
+	originalObstacles = obstacles.duplicate()
 	spawn_pools.clear()
 	roster = lineup.duplicate(true)
 	return reset()
@@ -278,7 +286,7 @@ func try_placement(order: Array,radii: Array) -> Array:
 		next[index] = [candidate,Vector2.RIGHT.rotated(match_rng.randf_range(0,TAU))*speed,unit]
 	return next
 
-func nearby(p: Vector2,r: float) -> Array:
+func nearby(p: Vector2,r: float,withCells:=false) -> Array:
 	var hits := []
 	var local := p-STAGE.position
 	var lo := Vector2i(((local-Vector2.ONE*r)/CELL).floor())
@@ -290,7 +298,7 @@ func nearby(p: Vector2,r: float) -> Array:
 				var box: Rect2 = obstacles[key]
 				var point := p.clamp(box.position,box.end)
 				if point.distance_squared_to(p)<r*r:
-					hits.append(point)
+					hits.append([point,key] if withCells else point)
 	return hits
 
 func resolveCartTiles(b: Ball):
@@ -322,11 +330,15 @@ func resolveCartTiles(b: Ball):
 				wall_impact(b,-normal)
 				b.velocity = b.velocity.bounce(normal)
 				jitterCart(b,normal)
+				blocks.hit(self,b,key,normal)
 				wall_hits += 1
 				contacts.append({"point":b.pos.clamp(tile.position,tile.end),"normal":normal,"tick":ticks})
 
 func resolve_tiles(b: Ball):
-	for point in nearby(b.pos,b.radius):
+	for contact in nearby(b.pos,b.radius,true):
+		# Earlier corrections can move the body along a neighbouring tile.
+		var tile: Rect2 = obstacles[contact[1]]
+		var point: Vector2 = b.pos.clamp(tile.position,tile.end)
 		var n := b.pos.direction_to(point)
 		if n.is_zero_approx() or b.pos.distance_to(point)>=b.radius:
 			continue
@@ -334,6 +346,7 @@ func resolve_tiles(b: Ball):
 		if b.velocity.dot(n)>0:
 			wall_impact(b,n)
 			b.velocity = b.velocity.bounce(n)
+			blocks.hit(self,b,contact[1],-n)
 			wall_hits += 1
 			contacts.append({"point":point,"normal":-n,"tick":ticks})
 
@@ -342,6 +355,9 @@ func _init() -> void:
 
 func reset() -> bool:
 	if not layout.is_empty():
+		layout.walls = originalWalls.duplicate()
+		obstacles = originalObstacles.duplicate()
+		blocks.setup(self)
 		# Godot initializes the global generator once per process. Draw a
 		# fresh seed even when multiple games start in the same frame.
 		match_seed = (randi()<<31) | (randi() & 0x7fffffff)
@@ -407,6 +423,7 @@ func step() -> void:
 	if finished:
 		return
 	ticks += 1
+	blocks.beginTick(ticks)
 	if end_tick>=0:
 		finished = ticks-end_tick>=DEATH_TICKS
 		return
@@ -438,12 +455,22 @@ func step() -> void:
 			if b.trace.size() > TRACE_LENGTH:
 				b.trace.remove_at(0)
 		if b.stunned(ticks) or b.cart:
+			if b.stunned(ticks):
+				blocks.sample(self,b,b.pos)
 			continue
 		if b.trident:
 			update_trident(b)
 			if b.charging or b.dashing:
+				if b.charging:
+					blocks.sample(self,b,b.pos)
 				continue
-		b.pos += b.velocity * STEP
+		var distance := b.velocity.length()*STEP*blocks.maxBoost
+		var slices := maxi(1,ceili(distance/minf(10,b.radius)))
+		for part in slices:
+			b.pos += b.velocity*(STEP/slices)*blocks.sample(self,b,b.pos)
+			if slices>1:
+				resolve_wall(b)
+				resolve_tiles(b)
 		if not b.recoil.is_zero_approx():
 			var shift := b.recoil.limit_length(1.5)
 			b.pos += shift
@@ -464,6 +491,12 @@ func step() -> void:
 			if not obstacles.is_empty():
 				resolve_tiles(b)
 			resolve_wall(b)
+			if pass_index==2 and not obstacles.is_empty():
+				for correction in 6:
+					if nearby(b.pos,b.radius-0.01).is_empty():
+						break
+					resolve_tiles(b)
+					resolve_wall(b)
 	for b in balls:
 		if b.hp>0 and b.dashing and not b.stunned(ticks):
 			move_dash(b)
@@ -580,7 +613,7 @@ func moveCarts():
 	var steps := 1
 	for cart in carts:
 		if cart.hp>0 and not cart.stunned(ticks):
-			steps = maxi(steps,ceili(cart.velocity.length()*STEP/8.0))
+			steps = maxi(steps,ceili(cart.velocity.length()*STEP*blocks.maxBoost/8.0))
 	for i in steps:
 		for cart in carts:
 			cart.previousPos = cart.pos
@@ -588,7 +621,7 @@ func moveCarts():
 				continue
 			var shift := cart.recoil.limit_length(1.5/steps)
 			cart.recoil -= shift
-			cart.pos += cart.velocity*(STEP/steps)+shift
+			cart.pos += cart.velocity*(STEP/steps)*blocks.sample(self,cart,cart.pos)+shift
 			if not cart.velocity.is_zero_approx():
 				cart.facing = cart.velocity.angle()
 			resolve_wall(cart)
@@ -613,12 +646,12 @@ func moveCarts():
 					cart.cartContacts.erase(id)
 					continue
 				if not cart.cartContacts.has(id) and cartContact(cart,enemy,start,finish):
-					var speed := minf(cart.velocity.length(),cart.stats.speedLimit)
+					var speed := minf(cart.velocity.length()*cart.fieldScale,cart.stats.speedLimit)
 					if speed>0:
 						direct_hit(cart,enemy,roundi(snappedf(speed*cart.stats.damageRatio,0.0001)))
-						impulses[enemy] = impulses.get(enemy,Vector2.ZERO)+cart.velocity*cart.stats.impactVelocityRatio
+						impulses[enemy] = impulses.get(enemy,Vector2.ZERO)+cart.velocity*cart.fieldScale*cart.stats.impactVelocityRatio
 						deflectCart(cart,finish,enemy)
-						cart.velocity = cart.velocity.normalized()*minf(cart.stats.speedLimit,speed*(1.0+cart.speedGain))
+						cart.velocity = cart.velocity.normalized()*minf(cart.stats.speedLimit,cart.velocity.length()*(1.0+cart.speedGain))
 						cart.impactPoint = cart.pos
 						cart.impactTick = ticks
 						cart.cartContacts[id] = true
@@ -885,6 +918,13 @@ func blocked(p: Vector2,r: float) -> bool:
 func move_dash(b: Ball):
 	var start := b.pos
 	var delta := b.velocity*STEP
+	if not blocks.fields.is_empty():
+		var slices := maxi(1,ceili(delta.length()*blocks.maxBoost/8.0))
+		delta = Vector2.ZERO
+		for i in slices:
+			delta += b.velocity*(STEP/slices)*blocks.sample(self,b,start+delta)
+			if blocked(start+delta,b.radius):
+				break
 	if ticks%2==0 or ticks==b.last_attack:
 		b.dash_trail.append({"pos":start,"tick":ticks,"dir":b.facing})
 	# At max speed a step is 12.5 px. Subdivide for higher custom speeds.
@@ -929,7 +969,11 @@ func move_dash(b: Ball):
 		return
 	b.dashing = false
 	b.stop_tick = ticks
+	var touched := nearby(b.pos,b.radius+0.05,true) if wall else []
+	var pointOfImpact := b.pos
 	leave_dash(b,wall)
+	for contact in touched:
+		blocks.hit(self,b,contact[1],contact[0].direction_to(pointOfImpact))
 	b.ready_from = ticks
 	b.repeat_tick = ticks+18
 
