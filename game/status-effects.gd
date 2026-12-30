@@ -89,9 +89,13 @@ func melee(base: float) -> float:
 func protection() -> float:
 	return maxf(0,1.0-level("resistance")*cfg.resistance.perLevel) if active.has("resistance") else 1.0
 
-func visibleRange(base: float,invisible: bool,blockSize: float) -> float:
+func blockAttack(damage: int) -> bool:
+	if damage<=0 or not active.has("invisibility"):
+		return false
+	remove("invisibility")
+	return true
+
+func visibleRange(base: float,blockSize: float) -> float:
 	if active.has("blindness"):
 		base = minf(base,blockSize*cfg.blindness.sightBlocks)
-	if invisible:
-		base *= cfg.invisibility.detection
 	return base

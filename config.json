@@ -197,7 +197,7 @@
     "wither": {"level": 1, "seconds": 10, "amount": 50, "intervalTicks": 40, "immunityTicks": 10},
     "fire_resistance": {"level": 1, "seconds": 30},
     "blindness": {"level": 1, "seconds": 10, "sightBlocks": 5, "disableCrit": true},
-    "invisibility": {"level": 1, "seconds": 10, "detection": 0.07, "opacity": 0.23},
+    "invisibility": {"level": 1, "seconds": 10, "opacity": 0.23},
     "burning": {"level": 1, "seconds": 4, "amount": 50, "intervalTicks": 20, "fireAspectSeconds": 4, "flameSeconds": 5, "magmaSeconds": 3, "lightningSeconds": 3}
   },
   "wall_impact": {"window_seconds": 1, "damage_per_speed": 0.75, "cap": 300},

@@ -693,7 +693,7 @@ func nearest_enemy(b: Ball) -> Ball:
 		if candidate.hp<=0 or candidate.team==b.team or (candidate.dashing and not b.trident):
 			continue
 		var distance := b.pos.distance_squared_to(candidate.pos)
-		var sight := b.status.visibleRange(b.stats.get("tracking",STAGE.size.length()),candidate.status.level("invisibility")>0,CELL.x)
+		var sight := b.status.visibleRange(b.stats.get("tracking",STAGE.size.length()),CELL.x)
 		if distance<nearest and distance<=sight*sight:
 			nearest = distance
 			target = candidate
@@ -740,14 +740,18 @@ func sweep(b: Ball):
 		var direct := roundi(b.status.melee(b.damage)*(1+b.bonus("sharpness")))
 		if direct<=0:
 			continue
-		direct_hit(b,enemy,direct)
+		if not direct_hit(b,enemy,direct):
+			continue
 		push(enemy,direction*b.bonus("knockback"))
 		ignite(enemy,"fire",b.enchants.get("fire",0))
 
-func direct_hit(source: Ball,enemy: Ball,damage: int):
+func direct_hit(source: Ball,enemy: Ball,damage: int) -> bool:
+	if enemy.status.blockAttack(damage):
+		return false
 	enemy.pending += damage
 	if damage>0 and source.hp>0 and source.bonus("mending")>0:
 		drains.append([source,enemy,damage])
+	return true
 
 func grantEffect(b: Ball,id: String,rank:=0,seconds:=0.0,skipLast:=false):
 	if b.hp<=0 or not rules.effects.has(id):
@@ -1004,7 +1008,8 @@ func move_dash(b: Ball):
 		elif point.distance_to(target.pos)>b.radius+target.radius:
 			continue
 		b.dash_hits[id] = true
-		direct_hit(b,target,b.dash_damage())
+		if not direct_hit(b,target,b.dash_damage()):
+			continue
 		if b.bonus("channeling")>0:
 			target.lightning_tick = ticks
 			target.lightning_pos = target.pos
@@ -1137,7 +1142,8 @@ func move_arrows():
 			continue
 		arrow_hit_tick = ticks
 		source.bow_hits += 1
-		direct_hit(source,target,shot.damage)
+		if not direct_hit(source,target,shot.damage):
+			continue
 		ignite(target,"flame",shot.level)
 		if shot.punch>0:
 			push(target,direction*shot.punch)

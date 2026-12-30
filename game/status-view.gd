@@ -36,7 +36,7 @@ static func details(id: String,spec: Dictionary) -> String:
 		"absorption": return "获得 %d 点临时吸收生命" % amount
 		"fire_resistance": return "免疫着火伤害，保留火焰计时"
 		"blindness": return "索敌范围限制为 %s 格" % String.num(spec.sightBlocks,1)+("，不能暴击" if spec.disableCrit else "")
-		"invisibility": return "敌人侦测距离缩短至 %s%%" % String.num(spec.detection*100,1)
+		"invisibility": return "抵挡下一次直接攻击，不可叠加"
 	var interval := preload("res://game/status-effects.gd").period(spec,1 if id=="burning" else rank)
 	var hint := "每 %s 秒%s %d 点生命" % [String.num(interval/120.0,2),"恢复" if id=="regeneration" else "扣除",spec.amount]
 	if id=="poison":

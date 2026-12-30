@@ -52,23 +52,20 @@ static func applyDose(sim,b,dose: Dictionary,factor:=1.0,cloud:=false):
 	if dose.amount>0:
 		var amount := roundi(dose.amount*(0.5 if cloud else factor))
 		if dose.negative:
-			b.pending += amount
+			if not b.status.blockAttack(amount):
+				b.pending += amount
 		else:
 			sim.heal(b,amount)
 	elif factor>0:
 		sim.grantEffect(b,dose.id,dose.rank,dose.seconds*factor)
 
 static func aim(sim,b,dose: Dictionary):
-	var sight: float = b.status.visibleRange(b.stats.tracking,false,sim.CELL.x)
 	if dose.form=="lingering":
-		for i in 24:
-			var p: Vector2 = b.pos+Vector2.from_angle(sim.match_rng.randf()*TAU)*sqrt(sim.match_rng.randf())*sight
-			if not sim.blocked(p,1) and sim.Terrain.contains(sim.layout,(p-sim.STAGE.position)/sim.CELL):
-				return p
 		return b.pos
 	if dose.negative:
 		var enemy = sim.nearest_enemy(b)
 		return enemy.pos if enemy else null
+	var sight: float = b.status.visibleRange(b.stats.tracking,sim.CELL.x)
 	var allies := []
 	for ally in sim.balls:
 		if ally.hp>0 and ally.team==b.team and b.pos.distance_to(ally.pos)<=sight:
@@ -78,26 +75,36 @@ static func aim(sim,b,dose: Dictionary):
 func finishUse(b,stepSize: float):
 	b.brew.airborne = false
 	b.brew.drink = {}
-	b.brew.gap = maxi(0,roundi(b.stats.gapSeconds/stepSize))
+	if b.brew.queue.is_empty():
+		b.brew.cd = b.brew.period
+		b.brew.gap = 0
+	else:
+		b.brew.gap = maxi(0,roundi(b.stats.gapSeconds/stepSize))
 
 func updateStand(sim,b):
 	var state: Dictionary = b.brew
 	var cfg: Dictionary = b.stats
-	# Keep one batch in reserve if the previous one is still being consumed.
+	# Only the last completed drink or impact can restart the cooldown.
 	if state.cd>0:
 		state.cd -= 1
+		if state.cd>0:
+			return
 	if state.work>0:
 		state.work -= 1
-		if state.work==0:
-			for i in 3:
-				var potion := roll(b,sim.match_rng)
-				if not potion.is_empty():
-					state.queue.append(potion)
+		if state.work>0:
+			return
+		for i in 3:
+			var potion := roll(b,sim.match_rng)
+			if not potion.is_empty():
+				state.queue.append(potion)
+		if state.queue.is_empty():
 			state.cd = state.period
-	elif state.cd==0 and state.queue.size()<3:
+			return
+	elif state.queue.is_empty() and state.drink.is_empty() and not state.airborne:
 		state.total = maxi(1,roundi(state.seconds*(1-b.bonus("efficiency"))/sim.STEP))
 		state.work = state.total
 		events.append("brew")
+		return
 	if not state.drink.is_empty():
 		state.left -= 1
 		if state.left<=0:
@@ -142,7 +149,7 @@ func shatter(sim,shot):
 			"repeat":maxi(1,roundi(cfg.cloudRepeat/sim.STEP))})
 		return
 	for b in sim.balls:
-		if b.hp<=0 or (b.team==shot.owner.team)==dose.negative:
+		if b.hp<=0:
 			continue
 		var distance: float = b.pos.distance_to(shot.pos)
 		if distance<radius:
