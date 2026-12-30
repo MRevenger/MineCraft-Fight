@@ -46,7 +46,7 @@ static func roll(b,rng: RandomNumberGenerator) -> Dictionary:
 	if form not in ["drink","splash","lingering"] or (spec.negative and form=="drink"):
 		form = "splash"
 	return {"id":id,"rank":int(key),"form":form,"negative":spec.negative,
-		"seconds":seconds*cfg.get("durationScale",0.2)*(1+b.bonus("lasting")),"amount":spec.get("amount",0)*pow(2,int(key)-1)}
+		"seconds":seconds*cfg.get("durationScale",1.0)*(1+b.bonus("lasting")),"amount":spec.get("amount",0)*pow(2,int(key)-1)}
 
 # Snapshot at use, so an earlier drink can empower later bottles in this batch.
 static func takeBottle(b) -> Dictionary:
@@ -66,16 +66,13 @@ static func applyDose(sim,b,dose: Dictionary,factor:=1.0,cloud:=false):
 		sim.grantEffect(b,dose.id,dose.rank,dose.seconds*factor,false,dose.get("potency",1.0))
 
 static func aim(sim,b,dose: Dictionary):
-	if dose.form=="lingering":
-		return b.pos
 	if dose.negative:
-		var enemy = sim.nearest_enemy(b)
-		return enemy.pos if enemy else null
+		return sim.nearest_enemy(b)
 	var sight: float = b.status.visibleRange(b.stats.tracking,sim.CELL.x)
 	var allies := []
 	for ally in sim.balls:
 		if ally.hp>0 and ally.team==b.team and b.pos.distance_to(ally.pos)<=sight:
-			allies.append(ally.pos)
+			allies.append(ally)
 	return allies[sim.match_rng.randi_range(0,allies.size()-1)]
 
 func finishUse(b,stepSize: float):
@@ -131,12 +128,14 @@ func updateStand(sim,b):
 		state.left = maxi(1,roundi(cfg.drinkSeconds/sim.STEP))
 		events.append("drink")
 		return
-	var point = aim(sim,b,dose)
-	if point==null:
+	var target = aim(sim,b,dose)
+	if target==null:
 		return
+	var point: Vector2 = target.pos
 	state.airborne = true
 	var flight := maxi(24,roundi(b.pos.distance_to(point)/maxf(1,cfg.throwSpeed)/sim.STEP))
 	shots.append({"owner":b,"dose":takeBottle(b),"origin":b.pos,"pos":point,
+		"selfCast":dose.form=="lingering" and target==b,
 		"start":sim.ticks,"end":sim.ticks+flight})
 	events.append("throw")
 
@@ -169,7 +168,7 @@ func step(sim):
 			updateStand(sim,b)
 	for i in range(shots.size()-1,-1,-1):
 		var shot: Dictionary = shots[i]
-		if shot.dose.form=="lingering" and shot.owner.hp>0:
+		if shot.selfCast and shot.owner.hp>0:
 			shot.pos = shot.owner.pos
 		if sim.ticks>=shot.end:
 			shatter(sim,shots.pop_at(i))

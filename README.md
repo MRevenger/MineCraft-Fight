@@ -45,27 +45,27 @@
 
 ### 酿造台
 
-默认生命 1000，移速 100，索敌 400 码。开局等待 5 秒，酿造 3 秒，每轮获得三瓶药水，最后一瓶喝完或落地时才开始下一轮冷却。蓝条显示冷却，紫条显示酿造。饮用耗时 1.6 秒，投掷以落地为完成。同一轮中，用完一瓶后等待 0.5 秒再使用下一瓶。负面喷溅没有目标时保留在手中，等敌人进入视野再扔。
+默认生命 1000，移速 100，索敌 400 码。开局等待 5 秒，酿造 3 秒，每轮获得三瓶药水，最后一瓶喝完或落地时才开始下一轮冷却。蓝条显示冷却，紫条显示酿造。饮用耗时 1.6 秒，投掷以落地为完成。同一轮中，用完一瓶后等待 0.5 秒再使用下一瓶。负面喷溅和滞留药水没有目标时保留在手中，等敌人进入视野再扔。
 
 - 在预设中修改酿造时间和间隔。耐久每级减伤 20%，效率每级缩短基础酿造时间 10%，不影响间隔。提纯每级提高一级，最高 III，只取不超过目标等级的合法档位。持久每级延长 20%，最高 III，不增加瞬间伤害或治疗量。
 - 修改 `config.json` 的 `brewing_stand` 后重启。先按 `pool` 的权重抽效果，再按 `levels` 抽等级。应用提纯后，支持延长的等级有 20% 概率使用延长版。最后按 `positiveTypes` 或 `negativeTypes` 抽瓶型。持久倍率由 `enchants.lasting.bonus` 决定。
 - 正面药水默认 40% 自饮、40% 朝自己或友军喷溅、20% 滞留。负面药水默认 75% 朝最近可见敌人喷溅、25% 滞留。[喷溅](https://minecraft.wiki/w/Splash_Potion)对范围内所有角色生效，包括投掷者、友军和敌人，落点在出手时确定，直接命中效果完整，外围在 4 格内随距离衰减。
-- [滞留云](https://minecraft.wiki/w/Lingering_Potion)在药瓶落地时生成于投掷者脚下，立即影响范围内的所有角色，随后固定在原地。初始半径 3 格，无人触发时持续 30 秒。每影响一个角色额外缩小半格，同一角色每秒最多触发一次，所有阵营均受影响。持续时间为原值的四分之一，瞬间效果按一半结算。
+- [滞留云](https://minecraft.wiki/w/Lingering_Potion)的投掷目标由药效决定。负面药水瞄准最近可见的敌人，正面药水随机选择自己或索敌范围内的队友。对自己投掷时落在自己脚下，对其他角色投掷时瞄准出手时的位置。落地后立即影响范围内所有角色，药水云固定在落点。初始半径 3 格，无人触发时持续 30 秒。每影响一个角色额外缩小半格，同一角色每秒最多触发一次，所有阵营均受影响。持续时间为原值的四分之一，瞬间效果按一半结算。
 
 隐身期间仍会被锁定，可抵挡下一次直接攻击或瞬间伤害药水。重复获得只刷新时长，不叠加次数。持续伤害、环境伤害和盔甲架的清场不消耗这次免伤。
 
 酿造台在喝下前或投出时按自身力量、虚弱锁定每瓶药效。每级默认 ±30%，最低保留 20%。调整移动速度、力量和虚弱的百分比，再生和剧毒的每跳点数，以及瞬间治疗和伤害。隐身只挡一次，抗火仍为完全免疫，两者不受倍率影响。
 
-下表是游戏内基础时长。`brewing_stand.durationScale` 默认 0.2，仅乘在药水效果的原始秒数上，再计算持久、喷溅距离和滞留效果折扣。开局状态、饮用动作和酿造计时不受影响。
+下表是游戏内基础时长。`brewing_stand.durationScale` 默认 1.0，使用 Wiki 原始时长，再计算持久、喷溅距离和滞留效果折扣。开局状态、饮用动作和酿造计时不受影响。
 
 | 药水 | 普通 | 延长 | 强化 |
 | --- | --- | --- | --- |
-| [迅捷](https://minecraft.wiki/w/Potion_of_Swiftness)、[力量](https://minecraft.wiki/w/Potion_of_Strength) | 36 秒 | 96 秒 | II 级 18 秒 |
-| [再生](https://minecraft.wiki/w/Potion_of_Regeneration) | 9 秒 | 18 秒 | II 级 4.5 秒 |
-| [抗火](https://minecraft.wiki/w/Potion_of_Fire_Resistance)、[隐身](https://minecraft.wiki/w/Potion_of_Invisibility) | 36 秒 | 96 秒 | 无 |
-| [迟缓](https://minecraft.wiki/w/Potion_of_Slowness) | 18 秒 | 48 秒 | IV 级 4 秒 |
-| [虚弱](https://minecraft.wiki/w/Potion_of_Weakness) | 18 秒 | 48 秒 | 无 |
-| [剧毒](https://minecraft.wiki/w/Potion_of_Poison) | 9 秒 | 18 秒 | II 级 4.32 秒 |
+| [迅捷](https://minecraft.wiki/w/Potion_of_Swiftness)、[力量](https://minecraft.wiki/w/Potion_of_Strength) | 180 秒 | 480 秒 | II 级 90 秒 |
+| [再生](https://minecraft.wiki/w/Potion_of_Regeneration) | 45 秒 | 90 秒 | II 级 22.5 秒 |
+| [抗火](https://minecraft.wiki/w/Potion_of_Fire_Resistance)、[隐身](https://minecraft.wiki/w/Potion_of_Invisibility) | 180 秒 | 480 秒 | 无 |
+| [迟缓](https://minecraft.wiki/w/Potion_of_Slowness) | 90 秒 | 240 秒 | IV 级 20 秒 |
+| [虚弱](https://minecraft.wiki/w/Potion_of_Weakness) | 90 秒 | 240 秒 | 无 |
+| [剧毒](https://minecraft.wiki/w/Potion_of_Poison) | 45 秒 | 90 秒 | II 级 21.6 秒 |
 | [治疗](https://minecraft.wiki/w/Potion_of_Healing) | 200 点 | 无 | II 级 400 点 |
 | [伤害](https://minecraft.wiki/w/Potion_of_Harming) | 300 点 | 无 | II 级 600 点 |
 
