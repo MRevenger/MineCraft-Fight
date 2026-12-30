@@ -6,7 +6,13 @@ const TRACE_LENGTH := 42
 const FALL_TICKS := 76
 const DEATH_TICKS := 148
 const FLASH_TICKS := 48
-static var rules: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://config.json"))
+const Tuning = preload("res://game/tuning.gd")
+static var rules: Dictionary = Tuning.readRules()
+
+static func unitStats(unit: Dictionary) -> Dictionary:
+	var stats: Dictionary = rules[unit.get("kind","test")].duplicate()
+	stats.merge(unit.get("stats",{}),true)
+	return stats
 const Terrain = preload("res://game/terrain.gd")
 const CELL := Vector2.ONE*(664.0/21)
 const STAGE := Rect2(Vector2(640,412)-Terrain.SIZE*CELL*0.5,Terrain.SIZE*CELL)
@@ -219,7 +225,7 @@ func place_roster() -> bool:
 	var order := range(lineup.size())
 	var radii := []
 	for unit in lineup:
-		radii.append(float(rules[unit.get("kind","test")].radius))
+		radii.append(float(unitStats(unit).radius))
 	order.sort_custom(func(a,b): return radii[a]>radii[b])
 	var area := Terrain.bounds(layout)
 	var pools := spawn_pools
@@ -315,7 +321,7 @@ func resolveCartTiles(b: Ball):
 			if b.velocity.dot(normal)<0:
 				wall_impact(b,-normal)
 				b.velocity = b.velocity.bounce(normal)
-				b.facing = b.velocity.angle()
+				jitterCart(b,normal)
 				wall_hits += 1
 				contacts.append({"point":b.pos.clamp(tile.position,tile.end),"normal":normal,"tick":ticks})
 
@@ -365,7 +371,7 @@ func reset() -> bool:
 			var unit = entry[2]
 			var b := Ball.new(entry[0],entry[1])
 			b.enchant_rng = match_rng
-			b.stats = rules[unit.get("kind","test")]
+			b.stats = unitStats(unit)
 			b.stand = unit.get("kind","test")=="test"
 			b.trident = unit.get("kind","test")=="trident"
 			b.bow = unit.get("kind","test")=="bow"
@@ -542,7 +548,33 @@ static func cartImpulse(enemy: Ball,force: Vector2):
 		if enemy.cart:
 			enemy.velocity = enemy.velocity.limit_length(enemy.stats.speedLimit)
 
-# Only the track and solid tiles deflect a cart. Sweep both bodies in
+func jitterCart(cart: Ball,inward: Vector2):
+	var limit := deg_to_rad(clampf(cart.stats.wallJitterDegrees,0,89))
+	if limit>0:
+		var angle := cart.velocity.angle_to(inward)
+		var turn := match_rng.randf_range(-limit,limit)
+		# Keep grazing reflections on the playable side of the wall.
+		cart.velocity = cart.velocity.rotated(clampf(turn,angle-PI/2+0.001,angle+PI/2-0.001))
+	cart.facing = cart.velocity.angle()
+
+func deflectCart(cart: Ball,offset: Vector2,enemy: Ball):
+	var stats := cart.stats
+	var speed := cart.velocity.length()
+	var lateral := cart.velocity.normalized().rotated(PI/2)
+	var width := cart.cartHalfSize().y+enemy.radius
+	if enemy.cart:
+		width = cart.cartHalfSize().y+enemy.cartHalfSize().dot(lateral.rotated(-enemy.facing).abs())
+	var side := clampf(offset.dot(lateral)/width,-1,1)
+	var center := minf(stats.centerDegrees,stats.edgeDegrees)
+	var angle := lerpf(center,stats.edgeDegrees,pow(absf(side),1.5))
+	if absf(side)<0.1:
+		angle = match_rng.randf_range(0,center)
+	var direction := signf(side) if absf(side)>0.0001 else (-1.0 if match_rng.randf()<0.5 else 1.0)
+	var inertia := lerpf(1.0,stats.minTurnFactor,clampf(speed/maxf(1,stats.inertiaSpeed),0,1))
+	cart.velocity = cart.velocity.rotated(deg_to_rad(angle*direction*inertia))
+	cart.facing = cart.velocity.angle()
+
+# Sweep both bodies in
 # relative coordinates to catch crossings between two physics frames.
 func moveCarts():
 	var steps := 1
@@ -583,8 +615,9 @@ func moveCarts():
 				if not cart.cartContacts.has(id) and cartContact(cart,enemy,start,finish):
 					var speed := minf(cart.velocity.length(),cart.stats.speedLimit)
 					if speed>0:
-						direct_hit(cart,enemy,roundi(speed*cart.stats.damageRatio))
+						direct_hit(cart,enemy,roundi(snappedf(speed*cart.stats.damageRatio,0.0001)))
 						impulses[enemy] = impulses.get(enemy,Vector2.ZERO)+cart.velocity*cart.stats.impactVelocityRatio
+						deflectCart(cart,finish,enemy)
 						cart.velocity = cart.velocity.normalized()*minf(cart.stats.speedLimit,speed*(1.0+cart.speedGain))
 						cart.impactPoint = cart.pos
 						cart.impactTick = ticks
@@ -758,7 +791,7 @@ func resolve_wall(b: Ball) -> void:
 			wall_impact(b,-n)
 			b.velocity[axis] *= -1.0
 			if b.cart:
-				b.facing = b.velocity.angle()
+				jitterCart(b,n)
 			wall_hits += 1
 			contacts.append({"point": b.pos - n * extent, "normal": n, "tick": ticks})
 
@@ -838,7 +871,7 @@ func launch(b: Ball,repeat: bool):
 		b.repeats = int(b.bonus("loyalty"))
 	b.charging = false
 	b.dashing = true
-	b.dash_steps = roundi(b.stats.dash_seconds/STEP)
+	b.dash_steps = maxi(1,roundi(b.stats.dash_seconds/STEP))
 	b.dash_hits.clear()
 	b.last_attack = ticks
 	b.recoil = Vector2.ZERO
