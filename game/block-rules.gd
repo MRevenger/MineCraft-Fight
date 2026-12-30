@@ -7,7 +7,7 @@ const COLORS = {"slime_block":"98ff80","honey_block":"ffbf45","magma_block":"ff7
 const SPECS = {
 	"slime_block":[["bounce","反弹增速（%）",50,0,500]],
 	"honey_block":[["slow","减速（%）",50,0,95]],
-	"magma_block":[["dps","每秒伤害",15,1,9999],["duration","灼烧时间（秒）",3,1,60]],
+	"magma_block":[],
 	"tnt":[["damage","爆炸伤害",150,0,9999],["radius","爆炸半径（码）",110,1,999],["push","爆炸推力",300,0,5000]],
 	"glass":[["hits","破碎所需撞击",1,1,100]],
 	"ice":[["boost","移速增加（%）",50,0,300]],

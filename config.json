@@ -1,5 +1,19 @@
 {
-  "burn": {"base_seconds": 2, "extra_seconds_per_level": 1, "max_seconds": 5},
+  "effects": {
+    "speed": {"level": 1, "seconds": 30, "perLevel": 0.20},
+    "slowness": {"level": 1, "seconds": 15, "perLevel": 0.15},
+    "strength": {"level": 1, "seconds": 20, "perLevel": 150},
+    "weakness": {"level": 1, "seconds": 10, "perLevel": 200},
+    "resistance": {"level": 1, "seconds": 20, "perLevel": 0.20},
+    "regeneration": {"level": 1, "seconds": 15, "amount": 50, "intervalTicks": 50},
+    "absorption": {"level": 1, "seconds": 30, "perLevel": 200},
+    "poison": {"level": 1, "seconds": 10, "amount": 50, "intervalTicks": 25, "floorHp": 50, "immunityTicks": 10},
+    "wither": {"level": 1, "seconds": 10, "amount": 50, "intervalTicks": 40, "immunityTicks": 10},
+    "fire_resistance": {"level": 1, "seconds": 30},
+    "blindness": {"level": 1, "seconds": 10, "sightBlocks": 5, "disableCrit": true},
+    "invisibility": {"level": 1, "seconds": 10, "detection": 0.07, "opacity": 0.23},
+    "burning": {"level": 1, "seconds": 4, "amount": 50, "intervalTicks": 20, "fireAspectSeconds": 4, "flameSeconds": 5, "magmaSeconds": 3, "lightningSeconds": 3}
+  },
   "wall_impact": {"window_seconds": 1, "damage_per_speed": 0.75, "cap": 300},
   "minecart": {
     "radius": 27.5, "speedGain": 0.10, "speedLimit": 9999, "damageRatio": 0.5, "impactVelocityRatio": 0.25,
@@ -16,7 +30,7 @@
   }},
   "trident": {
     "radius": 22, "charge_seconds": 2, "dash_seconds": 2, "min_speed": 150, "max_speed": 750,
-    "min_damage": 50, "max_damage": 300, "fire_seconds": 3, "fire_dps": 5,
+    "min_damage": 50, "max_damage": 300,
     "enchants": {
       "channeling": {"max": 1, "bonus": 200},
       "riptide": {"max": 3, "bonus": 0.3},
@@ -33,7 +47,7 @@
     "enchants": {
       "power": {"max": 5, "weight": 30, "bonus": 0.3},
       "punch": {"max": 2, "weight": 12, "bonus": 150},
-      "flame": {"max": 5, "weight": 12, "bonus": 5},
+      "flame": {"max": 1, "weight": 12, "bonus": 0},
       "mending": {"max": 5, "weight": 12, "bonus": 0.1},
       "durability": {"max": 4, "weight": 30, "bonus": 0.2},
       "infinity": {"max": 1, "weight": 4, "bonus": 0.3}
@@ -56,7 +70,7 @@
       "sharpness": {"max": 5, "weight": 30, "bonus": 0.3},
       "durability": {"max": 4, "weight": 30, "bonus": 0.2},
       "sweeping": {"max": 3, "weight": 12, "bonus": 20},
-      "fire": {"max": 5, "weight": 12, "bonus": 5},
+      "fire": {"max": 2, "weight": 12, "bonus": 0},
       "knockback": {"max": 2, "weight": 12, "bonus": 150},
       "looting": {"max": 2, "weight": 4, "bonus": 1},
       "mending": {"max": 5, "weight": 12, "bonus": 0.1}

@@ -37,6 +37,7 @@ const ENCHANT_NAMES = {"fortune":"大运","channeling":"引雷","riptide":"激�
 var fire_audio := AudioStreamPlayer.new()
 const SPARK = preload("res://art/fx/critical_hit.png")
 var blockEffects := preload("res://game/block-effects.gd").new()
+const StatusView = preload("res://game/status-view.gd")
 const Hearts = preload("res://game/hearts.gd")
 const MINT := Color("60f4cc")
 const AMBER := Color("ffbc59")
@@ -123,7 +124,7 @@ func advance():
 	var fired := false
 	var draw_sound := false
 	for b in sim.balls:
-		burning = burning or (b.hp>0 and b.burn_end>sim.ticks)
+		burning = burning or (b.hp>0 and b.status.level("burning")>0)
 		hurt = hurt or b.hit_tick==sim.ticks
 		enchant = enchant or b.enchant_tick==sim.ticks
 		draw_sound = draw_sound or b.draw_tick==sim.ticks
@@ -147,7 +148,7 @@ func advance():
 			Sfx.play(self,preload("res://art/fx/anvil_land.ogg"),-12)
 			lastClang = sim.ticks
 		if cart.hp>0 and not cart.stunned(sim.ticks):
-			fastest = maxf(fastest,cart.velocity.length()*cart.fieldScale)
+			fastest = maxf(fastest,cart.velocity.length()*cart.motionScale())
 	if fastest>0 and sim.end_tick<0:
 		rollingAudio.pitch_scale = clampf(0.85+0.23*log(1+fastest/100),0.85,1.8)
 		if not rollingAudio.playing:
@@ -252,18 +253,19 @@ func _draw() -> void:
 			var icon = Effects.CART if b.cart else TRIDENT if b.trident else BOW if b.bow else (SWORD if b.sword else (AXE if b.axe else TEST))
 			Death.paint(self,get_arena_transform(),icon,b,sim.ticks-b.death_tick)
 		else:
-			var tint := Color(2.6,0.65,0.65) if sim.ticks-b.hit_tick<15 else Color(1.45,1.45,1.45)
+			var opacity: float = Simulation.rules.effects.invisibility.opacity if b.status.level("invisibility") else 1.0
+			var tint := Color(2.6,0.65,0.65,opacity) if sim.ticks-b.hit_tick<15 else Color(1.45,1.45,1.45,opacity)
 			if b.cart:
 				Effects.drawCart(self,b,get_arena_transform(),tint)
 			elif b.trident:
 				draw_current(b)
 				draw_set_transform_matrix(get_arena_transform()*Transform2D(b.facing+PI/4,p))
-				draw_texture_rect(TRIDENT,Rect2(-size/2,size),false,Color.WHITE if sim.ticks-b.hit_tick>=15 else tint)
+				draw_texture_rect(TRIDENT,Rect2(-size/2,size),false,Color(1,1,1,opacity) if sim.ticks-b.hit_tick>=15 else tint)
 				draw_set_transform_matrix(get_arena_transform())
 			elif b.bow:
 				var texture = PULL[mini(2,int(b.draw_progress*3))] if b.drawing else BOW
 				draw_set_transform_matrix(get_arena_transform()*Transform2D(b.facing+3*PI/4,p))
-				draw_texture_rect(texture,Rect2(-size/2,size),false,Color.WHITE if sim.ticks-b.hit_tick>=15 else tint)
+				draw_texture_rect(texture,Rect2(-size/2,size),false,Color(1,1,1,opacity) if sim.ticks-b.hit_tick>=15 else tint)
 				draw_set_transform_matrix(get_arena_transform())
 			elif b.axe or b.sword:
 				var age := sim.ticks-b.last_attack
@@ -271,11 +273,12 @@ func _draw() -> void:
 				if b.last_attack>=0 and age<20:
 					swing = deg_to_rad(b.stats.swing_degrees)*minf(age/8.0,(20-age)/12.0)
 				draw_set_transform_matrix(get_arena_transform()*Transform2D(b.facing+PI/4+swing,p))
-				draw_texture_rect(SWORD if b.sword else AXE,Rect2(-size/2,size),false,Color.WHITE if sim.ticks-b.hit_tick>=15 else tint)
+				draw_texture_rect(SWORD if b.sword else AXE,Rect2(-size/2,size),false,Color(1,1,1,opacity) if sim.ticks-b.hit_tick>=15 else tint)
 				draw_set_transform_matrix(get_arena_transform())
 			else:
 				draw_texture_rect(TEST, Rect2(p-size/2,size), false, tint)
-			if b.burn_end>=sim.ticks:
+			StatusView.particles(self,b)
+			if b.status.level("burning")>0:
 				draw_texture_rect_region(FIRE,Rect2(p-Vector2(29,37),Vector2(58,64)),Rect2(0,floori(sim.ticks/5.0)%32*16,16,16),Color(1,1,1,0.85))
 	for b in sim.balls:
 		Effects.drawStatusFx(self,b)
@@ -516,21 +519,25 @@ func draw_status(b: Simulation.Ball, i: int) -> void:
 	var width := slots*stride+prefix
 	var left := clampf(p.x-slots*stride*0.5-prefix,6,1274-width)
 	var top := p.y-b.radius*camera_zoom-stride-7
-	var row := Rect2(left,top,width,stride)
+	var extra := StatusView.height(b)
+	var row := Rect2(left,top-extra,maxf(width,242 if extra else 0),stride+extra)
 	for attempt in 4:
 		var blocked := false
 		for other in health_rows:
 			if row.intersects(other):
-				row.position.y = other.position.y-stride-2
+				row.position.y = other.position.y-row.size.y-2
 				blocked = true
 				break
 		if not blocked:
 			break
-	top = clampf(row.position.y,4,780)
-	health_rows.append(Rect2(left,top,width,stride))
+	top = clampf(row.position.y+extra,4+extra,780)
+	row.position.y = top-extra
+	health_rows.append(row)
 	draw_string_outline(font,Vector2(left,top+15),value,HORIZONTAL_ALIGNMENT_LEFT,-1,17,4,Color.BLACK)
 	label(left,top+15,value,WHITE,17)
 	left += prefix
+	StatusView.bar(self,b,left,top)
+	var variant = StatusView.BLACK if b.status.level("wither") else (StatusView.GREEN if b.status.level("poison") else null)
 	for j in slots:
 		var level := clampi(points-j*2,0,2)
 		var box := Rect2(left+j*stride+1,top+1,stride-2,stride-2)
@@ -542,7 +549,9 @@ func draw_status(b: Simulation.Ball, i: int) -> void:
 			if level>0:
 				draw_texture_rect(FLASH[level],box.grow(-2),false)
 		else:
-			draw_texture_rect(hearts[level],box.grow(-2),false)
+			draw_texture_rect(hearts[0] if variant else hearts[level],box.grow(-2),false)
+			if variant and level>0:
+				draw_texture_rect(variant[level],box.grow(-2),false)
 
 func label(x: float, y: float, s: String, color := WHITE, size := 16) -> void:
 	draw_string(font, Vector2(x,y),s,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)

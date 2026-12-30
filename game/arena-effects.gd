@@ -79,7 +79,7 @@ static func drawCart(view,b,transform: Transform2D,tint: Color):
 	var p: Vector2 = b.pos
 	var scaleXY: Vector2 = Vector2.ONE*(b.radius/22.0)
 	view.draw_set_transform_matrix(transform*Transform2D(b.facing+PI/2,scaleXY,0,p))
-	view.draw_texture_rect(RAIL,Rect2(-15,-29,30,58),false)
+	view.draw_texture_rect(RAIL,Rect2(-15,-29,30,58),false,Color(1,1,1,tint.a))
 	view.draw_set_transform_matrix(transform*Transform2D(b.facing,scaleXY,0,p))
 	if not b.stunned(view.sim.ticks) and speed>0:
 		var strength := clampf(speed/450.0,0.15,1.0)
@@ -108,7 +108,7 @@ static func drawStatusFx(view,b):
 			var dir := Vector2.from_angle(i*2.4)
 			var q: Vector2 = b.impactPoint+dir*(10+age*(34+i*2))+Vector2.DOWN*28*age*age
 			view.draw_line(q,q+dir*8,Color(1,0.56+0.1*(i%5),0.19,1-age),3)
-	if b.burn_end>=tick:
+	if b.status.level("burning")>0:
 		light(view,p,62,Color("ff5e172e"))
 	if b.lightning_tick+22>tick:
 		light(view,b.lightning_pos,112,Color(0.55,0.85,1,0.52*(1-(tick-b.lightning_tick)/22.0)))

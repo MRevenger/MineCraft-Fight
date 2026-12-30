@@ -2,6 +2,7 @@ extends "res://game/ui.gd"
 
 const Tuning = preload("res://game/tuning.gd")
 var configPath := ""
+const StatusView = preload("res://game/status-view.gd")
 const Library = preload("res://game/library.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Simulation = preload("res://game/simulation.gd")
@@ -341,6 +342,12 @@ func presets(index=-1,via_setup=false,template=0):
 	var trident = model.get("kind","test")=="trident"
 	var bow = model.get("kind","test")=="bow"
 	var initial = model.get("enchants",{}).duplicate()
+	var allowed = Simulation.rules[model.get("kind","test")].enchants
+	for key in initial.keys():
+		if not allowed.has(key):
+			initial.erase(key)
+		else:
+			initial[key] = mini(initial[key],allowed[key].max)
 	var axe = model.get("kind","test")=="diamond_axe"
 	var sword = model.get("kind","test")=="iron_sword"
 	if not is_new:
@@ -353,7 +360,7 @@ func presets(index=-1,via_setup=false,template=0):
 			var remaining = db.presets.duplicate()
 			remaining.remove_at(index)
 			if not Tuning.savePresets(configPath,remaining,Simulation.rules):
-				text(Rect2(826,591,306,48),"配置文件写入失败",19,GOLD)
+				text(Rect2(604,643,530,26),"配置文件写入失败",16,GOLD)
 				return
 			for group in db.teams:
 				group.erase(model.id)
@@ -408,6 +415,9 @@ func presets(index=-1,via_setup=false,template=0):
 			continue
 		fields.append(field(r,model.name) if i==0 else spin(r,model[spec[0]],spec[1],spec[2],spec[3]))
 	button(Rect2(610,591,206,48),"初始附魔",func(): enchant_picker(roleId,initial))
+	var selectedEffects = model.get("initialEffects",[]).duplicate()
+	var openEffects = button(Rect2(826,591,304,48),"初始状态  ·  %d" % selectedEffects.size(),func(): pass)
+	openEffects.pressed.connect(func(): statusPicker(selectedEffects,openEffects))
 	var basic = page.get_children().slice(firstBasic)
 	var extra = {}
 	var advanced = put(Control.new(),Rect2(584,240,620,345))
@@ -428,7 +438,7 @@ func presets(index=-1,via_setup=false,template=0):
 		for node in basic:
 			node.visible = not advanced.visible
 	)
-	var note = text(Rect2(826,591,350,48),"",18,GOLD)
+	var note = text(Rect2(604,643,530,26),"",16,GOLD)
 	button(Rect2(314,702,318,56),"保存预设",func():
 		var title = fields[0].text.strip_edges()
 		if title.is_empty():
@@ -469,6 +479,7 @@ func presets(index=-1,via_setup=false,template=0):
 			candidate.cd = fields[3].value
 		candidate.speed = fields[4].value
 		candidate.enchants = initial
+		candidate.initialEffects = selectedEffects
 		var pending = db.presets.duplicate()
 		if is_new:
 			pending.append(candidate)
@@ -481,10 +492,50 @@ func presets(index=-1,via_setup=false,template=0):
 		if from_teams and is_new:
 			db.teams[team][candidate.id] = 1
 		presets(db.presets.find(candidate),from_teams)
-		text(Rect2(826,591,306,48),"预设已保存",20,GOLD)
+		text(Rect2(604,643,530,26),"预设已保存",16,GOLD)
 		persist()
 	)
 	button(Rect2(648,702,318,56),"返回队伍" if from_teams else "返回首页",back)
+
+func statusPicker(selected,opener):
+	var overlay = put(ColorRect.new(),Rect2(0,0,1280,800))
+	overlay.name = "Picker"
+	overlay.color = Color(0,0,0,0.75)
+	panel(Rect2(199,81,882,638),Color("49335e"),overlay)
+	panel(Rect2(202,84,876,632),Color("141124"),overlay)
+	text(Rect2(236,94,810,60),"初始状态",27,GOLD,1,overlay)
+	var choices = {}
+	for i in StatusView.NAMES.size():
+		var id = StatusView.NAMES.keys()[i]
+		var cfg = Simulation.rules.effects[id]
+		var pos = Vector2(232+(i%3)*276,164+floori(i/3.0)*85)
+		var tile = put(Button.new(),Rect2(pos,Vector2(264,75)),overlay)
+		tile.toggle_mode = true
+		tile.button_pressed = id in selected
+		tile.pressed.connect(Sfx.click)
+		var icon = picture(Rect2(14,16,42,42),StatusView.ICONS[id],tile)
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		var rank = "" if id in ["blindness","invisibility","fire_resistance","burning"] else " "+StatusView.roman(clampi(int(cfg.level),1,256))
+		tile.tooltip_text = StatusView.details(id,cfg)
+		text(Rect2(68,6,178,35),StatusView.NAMES[id]+rank,19,Color.WHITE,0,tile)
+		text(Rect2(69,38,112,27),String.num(cfg.seconds,2)+" 秒",16,Color("e3e1f8"),0,tile)
+		var marker = text(Rect2(182,38,70,27),"已启用",15,GOLD,0,tile)
+		marker.visible = tile.button_pressed
+		tile.toggled.connect(func(on): marker.visible=on)
+		choices[id] = tile
+	button(Rect2(232,621,243,56),"全部清除",func():
+		for tile in choices.values():
+			tile.button_pressed=false
+	,overlay)
+	button(Rect2(523,621,246,56),"取消",overlay.queue_free,overlay)
+	button(Rect2(790,621,258,56),"应用",func():
+		selected.clear()
+		for id in choices:
+			if choices[id].button_pressed:
+				selected.append(id)
+		opener.text = "初始状态  ·  %d" % selected.size()
+		overlay.queue_free()
+	,overlay)
 
 func enchant_picker(kind,initial):
 	var overlay = put(ColorRect.new(),Rect2(0,0,1280,800))

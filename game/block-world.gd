@@ -61,7 +61,7 @@ func sample(sim,b,pos: Vector2) -> float:
 			emitFx(sim,id,cell)
 	b.fieldScale = 1.0
 	if id=="magma_block":
-		sim.ignite(b,1,specs[id].dps,specs[id].duration)
+		sim.ignite(b,"magma")
 	elif id=="ice":
 		b.fieldScale = maxBoost
 		if b.cart:
@@ -96,7 +96,7 @@ func hit(sim,b,cell: Vector2i,normal: Vector2):
 	var tick: int = sim.ticks
 	var key := str(cell.y*36+cell.x)
 	if id=="magma_block":
-		sim.ignite(b,1,cfg.dps,cfg.duration)
+		sim.ignite(b,"magma")
 	if tick<ready.get(cell,-1):
 		return
 	match id:

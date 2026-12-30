@@ -411,6 +411,9 @@ func openRules():
 		var values = Rules.values(board.data,id)
 		inputs[id] = {}
 		var specs = Rules.SPECS[id]
+		if id=="magma_block":
+			var cfg = preload("res://game/simulation.gd").rules.effects.burning
+			text(Rect2(pos+Vector2(16,74),Vector2(464,37)),"着火    %s 点 / 秒    持续 %s 秒" % [str(cfg.amount*20.0/cfg.intervalTicks),str(cfg.magmaSeconds)],16,SOFT,0,settings)
 		for j in specs.size():
 			var spec = specs[j]
 			var w = 480.0/specs.size()

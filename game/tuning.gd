@@ -19,8 +19,7 @@ const EXTRA := {
 	"trident": [
 		["charge_seconds","蓄力（秒）",0.01,999,0.01],["dash_seconds","冲刺时限（秒）",0.01,999,0.01],
 		["min_speed","最低冲刺速度",1,9999,1],["max_speed","最高冲刺速度",1,9999,1],
-		["min_damage","最低冲刺伤害",0,99999,1],["max_damage","最高冲刺伤害",0,99999,1],
-		["fire_seconds","引雷灼烧（秒）",1,60,1],["fire_dps","引雷每秒灼伤",0,9999,1]
+		["min_damage","最低冲刺伤害",0,99999,1],["max_damage","最高冲刺伤害",0,99999,1]
 	],
 	"minecart": [
 		["speedLimit","速度上限",1,9999,1],["damageRatio","撞击伤害（%）",0,9999,0.1,100],
@@ -54,15 +53,32 @@ static func configPath() -> String:
 	var root := ProjectSettings.globalize_path("res://") if OS.has_feature("editor") else OS.get_executable_path().get_base_dir()
 	return root.path_join("config.json")
 
+static func migrateFire(data: Dictionary):
+	if not data.has("burn") or data.has("effects"):
+		return
+	for key in ["bow","iron_sword"]:
+		var enchant := "flame" if key=="bow" else "fire"
+		var old: Dictionary = data.get(key,{}).get("enchants",{}).get(enchant,{})
+		if old.get("max")==5 and old.get("bonus")==5:
+			old.max = 1 if key=="bow" else 2
+			old.bonus = 0
+	data.erase("burn")
+
 static func readRules() -> Dictionary:
 	var rules: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://config.json"))
 	rules.erase("presets")
 	if not OS.has_feature("editor") and FileAccess.file_exists(configPath()):
 		var external = JSON.parse_string(FileAccess.get_file_as_string(configPath()))
 		if external is Dictionary:
+			migrateFire(external)
 			for key in rules:
 				if external.get(key) is Dictionary:
-					rules[key].merge(external[key],true)
+					if key=="effects":
+						for id in rules.effects:
+							if external.effects.get(id) is Dictionary:
+								rules.effects[id].merge(external.effects[id],true)
+					else:
+						rules[key].merge(external[key],true)
 	return rules
 
 static func loadPresets(path: String,db) -> void:
@@ -91,6 +107,7 @@ static func savePresets(path: String,presets: Array,rules: Dictionary) -> bool:
 		var existing = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if not existing is Dictionary:
 			return false
+		migrateFire(existing)
 		data.merge(existing,true)
 	data.presets = presets
 	var temp := path+".tmp"
