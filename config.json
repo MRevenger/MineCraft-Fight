@@ -1,7 +1,17 @@
 {
   "burn": {"base_seconds": 2, "extra_seconds_per_level": 1, "max_seconds": 5},
   "wall_impact": {"window_seconds": 1, "damage_per_speed": 0.75, "cap": 300},
-  "test": {"timeout_seconds": 30, "radius": 66, "enchants": {
+  "minecart": {
+    "radius": 27.5, "speedGain": 0.10, "speedLimit": 9999, "damageRatio": 0.5, "impactVelocityRatio": 0.25,
+    "centerDegrees": 5, "edgeDegrees": 40, "wallJitterDegrees": 5,
+    "inertiaSpeed": 1000, "minTurnFactor": 0.45,
+    "enchants": {
+      "durability": {"max": 4, "weight": 60, "bonus": 0.2},
+      "mending": {"max": 5, "weight": 39, "bonus": 0.1},
+      "fortune": {"max": 1, "weight": 1, "bonus": 2}
+    }
+  },
+  "test": {"timeout_seconds": 45, "radius": 60, "enchants": {
     "durability": {"max": 4, "bonus": 0.2}, "mending": {"max": 5, "bonus": 0.1}
   }},
   "trident": {
@@ -22,7 +32,7 @@
     "hit_reduction": 0.05, "push_distance": 12,
     "enchants": {
       "power": {"max": 5, "weight": 30, "bonus": 0.3},
-      "punch": {"max": 2, "weight": 12, "bonus": 100},
+      "punch": {"max": 2, "weight": 12, "bonus": 150},
       "flame": {"max": 5, "weight": 12, "bonus": 5},
       "mending": {"max": 5, "weight": 12, "bonus": 0.1},
       "durability": {"max": 4, "weight": 30, "bonus": 0.2},
@@ -47,7 +57,7 @@
       "durability": {"max": 4, "weight": 30, "bonus": 0.2},
       "sweeping": {"max": 3, "weight": 12, "bonus": 20},
       "fire": {"max": 5, "weight": 12, "bonus": 5},
-      "knockback": {"max": 2, "weight": 12, "bonus": 100},
+      "knockback": {"max": 2, "weight": 12, "bonus": 150},
       "looting": {"max": 2, "weight": 4, "bonus": 1},
       "mending": {"max": 5, "weight": 12, "bonus": 0.1}
     }

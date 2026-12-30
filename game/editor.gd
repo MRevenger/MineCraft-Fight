@@ -3,7 +3,7 @@ extends "res://game/ui.gd"
 signal leave
 signal saved(data)
 const Terrain = preload("res://game/terrain.gd")
-const MODES := [["平面填充","圆形填充","圆形边框","矩形边框"],["单个删除","框选删除"],["单个选择","区域选择","多个选择"]]
+const MODES := [["平面填充","圆形填充","圆形边框","矩形边框","单个放置"],["单个删除","框选删除"],["单个选择","区域选择","多个选择"]]
 var board
 var title
 var layers := []
@@ -124,14 +124,17 @@ func open(data,is_new):
 		,null,17))
 	for i in 3:
 		modes.append(button(Rect2(952+i*100,155,94,43),["放置","删除","选择"][i],func(): set_mode(i),null,18))
-	for i in 4:
-		tools.append(button(Rect2(952+(i%2)*150,208+floori(i/2.0)*46,144,41),"",func():
+	for i in 5:
+		var slot := Rect2(952+(i%2)*150,208+floori(i/2.0)*46,144,41)
+		if i==Board.SINGLE:
+			slot = Rect2(952,300,294,40)
+		tools.append(button(slot,"",func():
 			board.shape = i
 			board.reset_tool()
 		,null,17))
-	search = field(Rect2(952,308,294,44),"","搜索方块名称 / ID")
+	search = field(Rect2(952,349,294,42),"","搜索方块名称 / ID")
 	search.text_changed.connect(filter)
-	icons = put(ItemList.new(),Rect2(952,364,294,342))
+	icons = put(ItemList.new(),Rect2(952,401,294,305))
 	icons.fixed_icon_size = Vector2i(40,40)
 	icons.max_columns = 5
 	icons.fixed_column_width = 46
@@ -150,7 +153,7 @@ func open(data,is_new):
 		n.expand_icon = true
 		tray.append(n)
 	status = text(Rect2(510,698,385,43),"",16,SUB,0)
-	text(Rect2(36,744,866,30),"右拖平移     左键单击或拖画     滚轮缩放     两次单击确定范围     Ctrl + Z 撤销     Esc 取消",15,SUB,0)
+	text(Rect2(36,744,866,30),"右拖平移     左键放置     R 旋转方块     滚轮缩放     两次单击确定范围     Ctrl + Z 撤销     Esc 取消",15,SUB,0)
 	actions.append(button(Rect2(634,696,139,40),"替换选中",func(): board.apply(board.selected.keys(),false),null,17))
 	actions.append(button(Rect2(781,696,139,40),"删除选中",func(): board.apply(board.selected.keys(),true),null,17))
 	make_inspector()
@@ -317,11 +320,11 @@ func refresh():
 	undo.disabled = board.undo_stack.is_empty()
 	redo.disabled = board.redo_stack.is_empty()
 	env_label.text = Terrain.description(board.data)
-	current.texture = Board.tile(board.block)
+	current.texture = Board.tile(board.block,board.turns)
 	for i in 3:
 		highlight(modes[i],i==board.mode)
 	var shapes = MODES[board.mode]
-	for i in 4:
+	for i in tools.size():
 		tools[i].visible = not writing and i<shapes.size()
 		if tools[i].visible:
 			tools[i].text = shapes[i]
@@ -329,7 +332,7 @@ func refresh():
 	for a in actions:
 		a.visible = not writing and board.mode==2
 		a.disabled = board.selected.is_empty()
-	block_label.text = Board.NAMES[board.block]
+	block_label.text = Board.NAMES[board.block]+("   %d°" % (board.turns*90) if board.mode==0 else "")
 	status.text = "已选 %d" % board.selected.size() if actions[0].visible else "障碍 %d     地面 %d     文字 %d" % [board.data.walls.size(),board.data.floor.size(),board.data.texts.size()]
 
 func open_settings():
@@ -418,6 +421,18 @@ func cancel():
 		confirm("放弃未保存的修改？",leave.emit)
 	else:
 		leave.emit()
+
+func _input(e):
+	if not e is InputEventKey or not e.pressed or e.echo or is_instance_valid(settings) or page.has_node("Confirm"):
+		return
+	if e.keycode==KEY_R and not e.ctrl_pressed and not e.alt_pressed and board.mode==0 and board.layer!="texts":
+		var focus := get_viewport().gui_get_focus_owner()
+		if focus is LineEdit or focus is TextEdit:
+			return
+		board.turns = (board.turns+1)%4
+		board.queue_redraw()
+		refresh()
+		get_viewport().set_input_as_handled()
 
 func _unhandled_key_input(e):
 	if not e.pressed or e.echo or is_instance_valid(settings) or page.has_node("Confirm"):

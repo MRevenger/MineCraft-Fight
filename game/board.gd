@@ -20,6 +20,8 @@ var layer := "walls"
 var block := "stone_bricks"
 var mode := 0
 var shape := 0
+var turns := 0
+const SINGLE := 4
 var selected := {}
 var undo_stack := []
 var redo_stack := []
@@ -32,7 +34,15 @@ var dragging := false
 var drawing := false
 var editable := false
 
-static func tile(id: String) -> Texture2D:
+static func tile(id: String,rotationSteps: int=0) -> Texture2D:
+	if rotationSteps:
+		var key := id+"@"+str(rotationSteps)
+		if not cache.has(key):
+			var image := tile(id).get_image()
+			for i in rotationSteps:
+				image.rotate_90(CLOCKWISE)
+			cache[key] = ImageTexture.create_from_image(image)
+		return cache[key]
 	if not cache.has(id):
 		var index := maxi(0,NAMES.keys().find(id))
 		var tex := AtlasTexture.new()
@@ -47,6 +57,8 @@ static func coords(key: String) -> Vector2i:
 static func paint(target: CanvasItem, map: Dictionary, rect: Rect2):
 	var cell := rect.size / Vector2(GRID)
 	var materials: Array = Terrain.THEMES[map.theme]
+	var floorTurns: Dictionary = map.get("floorTurns",{})
+	var wallTurns: Dictionary = map.get("wallsTurns",{})
 	var walls := {}
 	var rim := {}
 	for grid in Terrain.rim(map):
@@ -63,13 +75,22 @@ static func paint(target: CanvasItem, map: Dictionary, rect: Rect2):
 			var tone := (0.46 if map.theme=="洞穴" else 0.56) if inside else 0.22
 			target.draw_texture_rect(tile(materials[0 if inside else 3]),box,false,Color(tone,tone,tone))
 			if inside and map.floor.has(key):
-				target.draw_texture_rect(tile(map.floor[key]),box,false,Color(0.59,0.59,0.59))
+				target.draw_texture_rect(tile(map.floor[key],floorTurns.get(key,0)),box,false,Color(0.59,0.59,0.59))
 			if inside and map.walls.has(key):
 				walls[grid] = map.walls[key]
 	for grid in walls:
+		var corner := rect.position+Vector2(grid)*cell
+		for dir in [Vector2i.DOWN,Vector2i.RIGHT]:
+			if walls.has(grid+dir):
+				continue
+			for i in 3:
+				var band := cell*(Vector2(1.0,0.12) if dir==Vector2i.DOWN else Vector2(0.08,1.0))
+				var edge := corner+cell-band+band*Vector2(dir)*(i+1)
+				target.draw_rect(Rect2(edge,band),Color(0.02,0.025,0.06,0.34-i*0.105))
+	for grid in walls:
 		var p := rect.position+Vector2(grid)*cell
 		var tone := 1.12 if rim.has(grid) else 1.0
-		target.draw_texture_rect(tile(walls[grid]),Rect2(p,cell),false,Color(tone,tone,tone))
+		target.draw_texture_rect(tile(walls[grid],0 if rim.has(grid) else wallTurns.get(str(grid.y*36+grid.x),0)),Rect2(p,cell),false,Color(tone,tone,tone))
 		for dir in [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]:
 			if walls.has(grid+dir):
 				continue
@@ -148,6 +169,8 @@ func reset_tool():
 	changed.emit()
 
 func cells(a: Vector2i,b: Vector2i) -> Array:
+	if mode==0 and shape==SINGLE:
+		a = b
 	var result := []
 	var circle := mode==0 and shape in [1,2]
 	var radius := Vector2(a).distance_to(Vector2(b))
@@ -188,11 +211,21 @@ func apply(keys: Array, remove: bool):
 		return
 	Sfx.play(self,Sfx.REMOVE if remove else Sfx.PLACE,-13,0.85 if remove else 1.12)
 	checkpoint()
+	var turnKey := layer+"Turns"
+	var rotations: Dictionary = data.get(turnKey,{})
 	for key in keys:
+		if remove or turns==0:
+			rotations.erase(key)
+		else:
+			rotations[key] = turns
 		if remove:
 			data[layer].erase(key)
 		else:
 			data[layer][key] = block
+	if rotations.is_empty():
+		data.erase(turnKey)
+	else:
+		data[turnKey] = rotations
 	reset_tool()
 
 func commit(a: Vector2i,b: Vector2i):
@@ -236,7 +269,7 @@ func _gui_input(e):
 	if not e is InputEventMouseButton:
 		return
 	var cell := cell_at(e.position)
-	var single := (mode==1 and shape==0) or (mode==2 and shape!=1)
+	var single := (mode==0 and shape==SINGLE) or (mode==1 and shape==0) or (mode==2 and shape!=1)
 	if e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN] and e.pressed:
 		var world: Vector2 = transform_grid().affine_inverse()*e.position
 		zoom = clampf(zoom*pow(1.15,1 if e.button_index==MOUSE_BUTTON_WHEEL_UP else -1),0.35,8)
@@ -302,7 +335,7 @@ func _draw():
 		for key in cells(anchor if anchor!=NONE else end,end):
 			var r := Rect2(Vector2(coords(key))*s,Vector2.ONE*s)
 			if mode==0:
-				draw_texture_rect(tile(block),r,false,Color(1,1,1,0.7))
+				draw_texture_rect(tile(block,turns),r,false,Color(1,1,1,0.7))
 			draw_rect(r,[Color("c5ff94"),Color("ff6969"),Color("8adfff")][mode],false,1.8)
 
 

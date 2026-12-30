@@ -39,4 +39,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "小球大战 $GITHUB_REF_NAME" --notes "Windows x64 单文件版。下载 MineCraft-Fight.exe 直接启动。录像导出需要 FFmpeg，详见 README。素材致谢 InventivetalentDev/minecraft-assets 与 Owen1212055/mc-assets。" build/MineCraft-Fight.exe build/SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "小球大战 $GITHUB_REF_NAME" --notes "新增矿车、撞击偏转和环境光影。角色核心参数可按预设独立调整，地图编辑支持单格放置与 R 键旋转。正式版沿用原存档。Windows x64 单文件版。下载 MineCraft-Fight.exe 直接启动。录像导出需要 FFmpeg，详见 README。素材致谢 InventivetalentDev/minecraft-assets 与 Owen1212055/mc-assets。" build/MineCraft-Fight.exe build/SHA256SUMS.txt

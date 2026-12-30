@@ -1,18 +1,21 @@
 extends RefCounted
 
-var path := "user://fight.json"
+const DEFAULT_SAVE := "user://fight.json"
+var path := DEFAULT_SAVE
 const Terrain = preload("res://game/terrain.gd")
 var maps := []
-const TEST := {"id":"test","kind":"test","name":"盔甲架","hp":3000,"damage":0,"cd":1.0,"speed":300}
+const TEST := {"id":"test","kind":"test","name":"盔甲架","hp":3000,"damage":0,"cd":45.0,"speed":300}
 const AXE := {"id":"diamond_axe","kind":"diamond_axe","name":"钻石斧","hp":1000,"damage":200,"cd":2.0,"speed":100}
 const SWORD := {"id":"iron_sword","kind":"iron_sword","name":"铁剑","hp":1000,"damage":100,"cd":2.0,"speed":100}
 const BOW := {"id":"bow","kind":"bow","name":"弓","hp":1000,"damage":50,"cd":1.5,"speed":100}
 const TRIDENT := {"id":"trident","kind":"trident","name":"三叉戟","hp":1000,"damage":0,"cd":3.0,"speed":100}
-var presets := [TEST.duplicate(),AXE.duplicate(),SWORD.duplicate(),BOW.duplicate(),TRIDENT.duplicate()]
+const CART := {"id":"minecart","kind":"minecart","name":"矿车","hp":500,"damage":0,"cd":0.0,"speed":50}
+var presets := [TEST.duplicate(),AXE.duplicate(),SWORD.duplicate(),BOW.duplicate(),TRIDENT.duplicate(),CART.duplicate()]
 var teams := [{"diamond_axe":2},{"iron_sword":2}]
 var writable := true
 
 func _init():
+	presets[0].cd = preload("res://game/simulation.gd").rules.test.timeout_seconds
 	for i in Terrain.THEMES.size():
 		maps.append(Terrain.template(i))
 
@@ -71,13 +74,22 @@ func load_data():
 					p.hp = TEST.hp
 					p.damage = TEST.damage
 
+	if data.get("combat_version",0)<10:
+		var cart := CART.duplicate()
+		for p in presets:
+			if p.get("kind","test")=="test" and p.cd<=1:
+				p.cd = preload("res://game/simulation.gd").rules.test.timeout_seconds
+			if p.name==cart.name:
+				cart.name = "矿车 · 默认"
+		presets.append(cart)
+
 func save() -> bool:
 	if not writable:
 		return false
 	var file := FileAccess.open(path+".tmp",FileAccess.WRITE)
 	if file==null:
 		return false
-	file.store_string(JSON.stringify({"combat_version":9,"maps":maps,"presets":presets,"teams":teams}))
+	file.store_string(JSON.stringify({"combat_version":10,"maps":maps,"presets":presets,"teams":teams}))
 	file.flush()
 	var ok := file.get_error()==OK
 	file.close()

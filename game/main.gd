@@ -1,5 +1,7 @@
 extends "res://game/ui.gd"
 
+const Tuning = preload("res://game/tuning.gd")
+var configPath := ""
 const Library = preload("res://game/library.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Simulation = preload("res://game/simulation.gd")
@@ -126,6 +128,9 @@ func _ready():
 	setup_theme()
 	read_options()
 	db.load_data()
+	if db.path==Library.DEFAULT_SAVE:
+		configPath = Tuning.configPath()
+	Tuning.loadPresets(configPath,db)
 	home()
 
 func _input(event):
@@ -198,7 +203,7 @@ func home():
 	button(Rect2(350,516,580,62),"设置",settings,page,26)
 	button(Rect2(350,598,284,56),"地图编辑器",func(): edit(-1))
 	button(Rect2(646,598,284,56),"退出游戏",get_tree().quit)
-	text(Rect2(18,748,500,44),"MineCraft Fight   0.2",19,Color.WHITE,0)
+	text(Rect2(18,748,500,44),"MineCraft Fight   v0.4.0",19,Color.WHITE,0)
 	if not db.writable:
 		text(Rect2(120,660,1040,50),"存档无法读取，当前为只读模式",21,GOLD)
 
@@ -298,11 +303,15 @@ func edit(index):
 	)
 
 func damage_label(p) -> String:
+	if p.get("kind","test")=="minecart":
+		return "移速 × "+str(snappedf(Simulation.unitStats(p).damageRatio,0.001))
 	if p.get("kind","test")=="trident":
-		return "%d–%d" % [Simulation.rules.trident.min_damage,Simulation.rules.trident.max_damage]
+		return "%d–%d" % [Simulation.unitStats(p).min_damage,Simulation.unitStats(p).max_damage]
 	return str(int(p.damage))
 
 func icon_for(p):
+	if p.get("kind","test")=="minecart":
+		return preload("res://art/mc/minecart.png")
 	if p.get("kind","test")=="trident":
 		return preload("res://art/mc/trident.png")
 	if p.get("kind","test")=="bow":
@@ -325,7 +334,10 @@ func presets(index=-1,via_setup=false,template=0):
 	if index<0 and not db.presets.is_empty():
 		index = 0
 	var is_new = index>=db.presets.size() or index<0
-	var model = [Library.TEST,Library.AXE,Library.SWORD,Library.BOW,Library.TRIDENT][int(template)].duplicate() if is_new else db.presets[index]
+	var model = [Library.TEST,Library.AXE,Library.SWORD,Library.BOW,Library.TRIDENT,Library.CART][int(template)].duplicate() if is_new else db.presets[index]
+	if is_new and int(template)==0:
+		model.cd = Simulation.rules.test.timeout_seconds
+	var cart = model.get("kind","test")=="minecart"
 	var trident = model.get("kind","test")=="trident"
 	var bow = model.get("kind","test")=="bow"
 	var initial = model.get("enchants",{}).duplicate()
@@ -338,6 +350,11 @@ func presets(index=-1,via_setup=false,template=0):
 	button(Rect2(130,590,190,50),"新建预设",func(): presets(db.presets.size(),from_teams))
 	var del = button(Rect2(336,590,190,50),"删除预设",func():
 		confirm("删除预设「%s」？" % model.name,func():
+			var remaining = db.presets.duplicate()
+			remaining.remove_at(index)
+			if not Tuning.savePresets(configPath,remaining,Simulation.rules):
+				text(Rect2(826,591,306,48),"配置文件写入失败",19,GOLD)
+				return
 			for group in db.teams:
 				group.erase(model.id)
 			db.presets.remove_at(index)
@@ -348,40 +365,70 @@ func presets(index=-1,via_setup=false,template=0):
 	del.disabled = is_new
 	picture(Rect2(610,137,78,78),icon_for(model))
 	if is_new:
-		var kind = put(OptionButton.new(),Rect2(714,143,418,50))
+		var kind = put(OptionButton.new(),Rect2(714,143,244,50))
 		kind.add_item("盔甲架")
 		kind.add_item("钻石斧")
 		kind.add_item("铁剑")
 		kind.add_item("弓")
 		kind.add_item("三叉戟")
+		kind.add_item("矿车")
 		kind.select(int(template))
 		kind.item_selected.connect(func(i): presets(db.presets.size(),from_teams,i))
 	else:
-		text(Rect2(714,140,392,52),"三叉戟" if trident else "弓" if bow else ("铁剑" if sword else ("钻石斧" if axe else "盔甲架")),26,Color.WHITE,0)
-	if trident:
-		var stats = Simulation.rules.trident
-		text(Rect2(714,195,490,40),"蓄力 %.1f 秒    冲刺速度 %d–%d    受伤提前冲刺" % [stats.charge_seconds,stats.min_speed,stats.max_speed],18,GOLD,0)
+		text(Rect2(714,140,244,52),"矿车" if cart else "三叉戟" if trident else "弓" if bow else ("铁剑" if sword else ("钻石斧" if axe else "盔甲架")),26,Color.WHITE,0)
+	var roleId = model.get("kind","test")
+	var stats = Simulation.unitStats(model)
+	if cart:
+		text(Rect2(714,195,490,40),"穿透撞击    伤害 = %s    速度上限 %d" % [damage_label(model),stats.speedLimit],18,GOLD,0)
+	elif trident:
+		text(Rect2(714,195,490,40),"蓄力 %.2f 秒    冲刺速度 %d–%d    受伤提前冲刺" % [stats.charge_seconds,stats.min_speed,stats.max_speed],18,GOLD,0)
 	elif bow:
-		var cfg = Simulation.rules.bow
-		text(Rect2(714,195,480,40),"拉弓 %.1f 秒    命中后间隔和蓄力缩短 %d%%" % [cfg.draw_seconds,roundi(cfg.hit_reduction*100)],18,GOLD,0)
+		var cfg = stats
+		text(Rect2(714,195,480,40),"拉弓 %.2f 秒    命中后间隔和蓄力缩短 %.1f%%" % [cfg.draw_seconds,cfg.hit_reduction*100],18,GOLD,0)
 	elif axe or sword:
-		var stats = Simulation.rules[model.kind]
-		var effect = "每 %d 次攻击附魔" % stats.attacks_per_enchant if sword else "%.1f 秒蓄力 ×%.1f" % [stats.charge_seconds,stats.critical_multiplier]
+		var effect = "每 %d 次攻击附魔" % stats.attacks_per_enchant if sword else "%.2f 秒蓄力 ×%.2f" % [stats.charge_seconds,stats.critical_multiplier]
 		text(Rect2(714,195,490,40),"射程 %d    索敌 %d    " % [stats.range,stats.tracking]+effect,18,GOLD,0)
 	var fields = []
+	var firstBasic = page.get_child_count()
 	for i in 5:
 		var y = 246+i*68
-		text(Rect2(610,y,205,48),["预设名称","生命值","伤害","蓄力间隔（秒）" if trident else "攻击间隔（秒）" if axe or sword or bow or trident else "技能 CD（秒）","速度（像素/秒）"][i],21,SOFT,0)
-		var spec = [["name"],["hp",1,9999,1],["damage",0,9999,1],["cd",0.1 if axe or sword or bow or trident else 0,999,0.1],["speed",10,800,1]][i]
+		text(Rect2(610,y,205,48),["预设名称","生命值","移速增加（%）" if cart else "伤害","撞击条件" if cart else "蓄力间隔（秒）" if trident else "攻击间隔（秒）" if axe or sword or bow or trident else "技能 CD（秒）","初始速度（码/秒）" if cart else "速度（像素/秒）"][i],21,SOFT,0)
+		var spec = [["name"],["hp",1,9999,1],["damage",0,9999,1],["cd",0.01,999,0.01],["speed",0,9999 if cart else 800,1]][i]
 		var r = Rect2(826,y,306,49)
+		if cart and i==2:
+			fields.append(spin(r,model.get("speedGain",Simulation.rules.minecart.speedGain)*100,0,9999,0.1))
+			continue
+		if cart and i==3:
+			text(r,"穿过敌人时触发",20,GOLD,0)
+			fields.append(null)
+			continue
 		if trident and i==2:
 			text(r,damage_label(model)+"  随冲刺速度变化",20,GOLD,0)
 			fields.append(null)
 			continue
 		fields.append(field(r,model.name) if i==0 else spin(r,model[spec[0]],spec[1],spec[2],spec[3]))
-	if axe or sword or bow or trident:
-		button(Rect2(610,591,206,48),"初始附魔",func(): enchant_picker(model.kind,initial))
-	var note = text(Rect2(826,591,306,48),"",19,GOLD)
+	button(Rect2(610,591,206,48),"初始附魔",func(): enchant_picker(roleId,initial))
+	var basic = page.get_children().slice(firstBasic)
+	var extra = {}
+	var advanced = put(Control.new(),Rect2(584,240,620,345))
+	advanced.visible = false
+	var specs = Tuning.fields(roleId)
+	for i in specs.size():
+		var spec = specs[i]
+		var pos = Vector2(12+(i%2)*306,8+floori(i/2.0)*66)
+		var factor = spec[5] if spec.size()>5 else 1
+		text(Rect2(pos,Vector2(166,46)),spec[1],16,SOFT,0,advanced)
+		var input = spin(Rect2(pos+Vector2(164,0),Vector2(126,46)),stats[spec[0]]*factor,spec[2],spec[3],spec[4])
+		input.reparent(advanced,false)
+		extra[spec[0]] = [input,factor]
+	var switcher = button(Rect2(977,143,170,48),"核心参数",func(): pass,null,19)
+	switcher.pressed.connect(func():
+		advanced.visible = not advanced.visible
+		switcher.text = "基础属性" if advanced.visible else "核心参数"
+		for node in basic:
+			node.visible = not advanced.visible
+	)
+	var note = text(Rect2(826,591,350,48),"",18,GOLD)
 	button(Rect2(314,702,318,56),"保存预设",func():
 		var title = fields[0].text.strip_edges()
 		if title.is_empty():
@@ -394,19 +441,46 @@ func presets(index=-1,via_setup=false,template=0):
 		for i in range(1,5):
 			if fields[i]!=null:
 				fields[i].apply()
+		var overrides = {}
+		for key in extra:
+			var control = extra[key][0]
+			control.apply()
+			var value = control.value/extra[key][1]
+			if not is_equal_approx(value,Simulation.rules[roleId][key]):
+				overrides[key] = value
+		var merged = Simulation.rules[roleId].duplicate()
+		merged.merge(overrides,true)
+		var error = Tuning.validate(roleId,merged,fields[4].value,fields[3].value if fields[3]!=null else 0.0)
+		if not error.is_empty():
+			note.text = error
+			return
+		var candidate = model.duplicate()
 		if is_new:
-			model.id = str(Time.get_ticks_usec())+"-"+str(randi())
-			db.presets.append(model)
-		model.name = title
-		model.hp = int(fields[1].value)
-		if not trident:
-			model.damage = int(fields[2].value)
-		model.cd = fields[3].value
-		model.speed = fields[4].value
-		model.enchants = initial
+			candidate.id = str(Time.get_ticks_usec())+"-"+str(randi())
+		candidate.kind = roleId
+		candidate.stats = overrides
+		candidate.name = title
+		candidate.hp = int(fields[1].value)
+		if cart:
+			candidate.speedGain = fields[2].value/100.0
+		elif not trident:
+			candidate.damage = int(fields[2].value)
+		if not cart:
+			candidate.cd = fields[3].value
+		candidate.speed = fields[4].value
+		candidate.enchants = initial
+		var pending = db.presets.duplicate()
+		if is_new:
+			pending.append(candidate)
+		else:
+			pending[index] = candidate
+		if not Tuning.savePresets(configPath,pending,Simulation.rules):
+			note.text = "配置文件写入失败"
+			return
+		db.presets = pending
 		if from_teams and is_new:
-			db.teams[team][model.id] = 1
-		presets(db.presets.find(model),from_teams)
+			db.teams[team][candidate.id] = 1
+		presets(db.presets.find(candidate),from_teams)
 		text(Rect2(826,591,306,48),"预设已保存",20,GOLD)
 		persist()
 	)
@@ -481,7 +555,7 @@ func setup():
 		panel(Rect2(0,0,620,68),Color("222222aa"),row)
 		picture(Rect2(13,8,52,52),icon_for(p),row)
 		text(Rect2(80,0,318,38),p.name,21,Color.WHITE,0,row)
-		text(Rect2(80,34,318,29),"HP %d    伤害 %s    CD %.1fs" % [p.hp,damage_label(p),p.cd],16,SOFT,0,row)
+		text(Rect2(80,34,318,29),"HP %d    加速 %s%%    初速 %d" % [p.hp,str(snappedf(p.get("speedGain",Simulation.rules.minecart.speedGain)*100,0.1)),p.speed] if p.get("kind","")=="minecart" else "HP %d    伤害 %s    CD %.1fs" % [p.hp,damage_label(p),p.cd],16,SOFT,0,row)
 		var qty = text(Rect2(475,8,70,52),str(int(db.teams[team].get(p.id,0))),23,Color.WHITE,1,row)
 		counts.append(qty)
 		for delta in [-1,1]:
@@ -536,7 +610,7 @@ func picker():
 		var term = q.strip_edges().to_lower()
 		for p in db.presets:
 			var kind = p.get("kind","test")
-			var role = {"test":"盔甲架","diamond_axe":"钻石斧","iron_sword":"铁剑","bow":"弓","trident":"三叉戟"}[kind]
+			var role = {"test":"盔甲架","diamond_axe":"钻石斧","iron_sword":"铁剑","bow":"弓","trident":"三叉戟","minecart":"矿车"}[kind]
 			if term!="" and not (role+kind+p.name).to_lower().contains(term):
 				continue
 			var display = role if p.name==role else p.name+" · "+role
