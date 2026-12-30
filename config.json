@@ -7,6 +7,7 @@
     "throwSpeed": 800,
     "splashBlocks": 4,
     "cloudBlocks": 3,
+    "durationScale": 0.1,
     "cloudSeconds": 30,
     "cloudCostBlocks": 0.5,
     "cloudDelay": 1,

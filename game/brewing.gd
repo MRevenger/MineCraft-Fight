@@ -46,18 +46,24 @@ static func roll(b,rng: RandomNumberGenerator) -> Dictionary:
 	if form not in ["drink","splash","lingering"] or (spec.negative and form=="drink"):
 		form = "splash"
 	return {"id":id,"rank":int(key),"form":form,"negative":spec.negative,
-		"seconds":seconds*(1+b.bonus("lasting")),"amount":spec.get("amount",0)*pow(2,int(key)-1)}
+		"seconds":seconds*cfg.get("durationScale",0.1)*(1+b.bonus("lasting")),"amount":spec.get("amount",0)*pow(2,int(key)-1)}
+
+# Snapshot at use, so an earlier drink can empower later bottles in this batch.
+static func takeBottle(b) -> Dictionary:
+	var dose: Dictionary = b.brew.queue.pop_front()
+	dose.potency = 1.0 if dose.id in ["invisibility","fire_resistance"] else b.status.outputScale()
+	return dose
 
 static func applyDose(sim,b,dose: Dictionary,factor:=1.0,cloud:=false):
 	if dose.amount>0:
-		var amount := roundi(dose.amount*(0.5 if cloud else factor))
+		var amount := roundi(dose.amount*dose.get("potency",1.0)*(0.5 if cloud else factor))
 		if dose.negative:
 			if not b.status.blockAttack(amount):
 				b.pending += amount
 		else:
 			sim.heal(b,amount)
-	elif factor>0:
-		sim.grantEffect(b,dose.id,dose.rank,dose.seconds*factor)
+	elif factor>0 and dose.seconds>0:
+		sim.grantEffect(b,dose.id,dose.rank,dose.seconds*factor,false,dose.get("potency",1.0))
 
 static func aim(sim,b,dose: Dictionary):
 	if dose.form=="lingering":
@@ -121,7 +127,7 @@ func updateStand(sim,b):
 		return
 	var dose: Dictionary = state.queue.front()
 	if dose.form=="drink":
-		state.drink = state.queue.pop_front()
+		state.drink = takeBottle(b)
 		state.left = maxi(1,roundi(cfg.drinkSeconds/sim.STEP))
 		events.append("drink")
 		return
@@ -130,7 +136,7 @@ func updateStand(sim,b):
 		return
 	state.airborne = true
 	var flight := maxi(24,roundi(b.pos.distance_to(point)/maxf(1,cfg.throwSpeed)/sim.STEP))
-	shots.append({"owner":b,"dose":state.queue.pop_front(),"origin":b.pos,"pos":point,
+	shots.append({"owner":b,"dose":takeBottle(b),"origin":b.pos,"pos":point,
 		"start":sim.ticks,"end":sim.ticks+flight})
 	events.append("throw")
 
@@ -145,7 +151,7 @@ func shatter(sim,shot):
 		var size: float = cfg.cloudBlocks*sim.CELL.x
 		clouds.append({"pos":shot.pos,"dose":dose,"radius":size,"next":{},
 			"start":sim.ticks+roundi(cfg.cloudDelay/sim.STEP),"cost":cfg.cloudCostBlocks*sim.CELL.x,
-			"decay":size/maxf(1,cfg.cloudSeconds/sim.STEP),"scale":cfg.cloudDurationScale,
+			"decay":size/maxf(1,cfg.cloudSeconds*cfg.get("durationScale",0.1)/sim.STEP),"scale":cfg.cloudDurationScale,
 			"repeat":maxi(1,roundi(cfg.cloudRepeat/sim.STEP))})
 		return
 	for b in sim.balls:

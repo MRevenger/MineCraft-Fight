@@ -753,14 +753,14 @@ func direct_hit(source: Ball,enemy: Ball,damage: int) -> bool:
 		drains.append([source,enemy,damage])
 	return true
 
-func grantEffect(b: Ball,id: String,rank:=0,seconds:=0.0,skipLast:=false):
+func grantEffect(b: Ball,id: String,rank:=0,seconds:=0.0,skipLast:=false,potency:=1.0):
 	if b.hp<=0 or not rules.effects.has(id):
 		return
 	var spec: Dictionary = rules.effects[id]
 	var duration: float = seconds if seconds>0 else spec.seconds
 	if id=="burning" and environment=="沙漠":
 		duration *= 2
-	b.status.apply(id,rank if rank>0 else int(spec.level),roundi(duration/STEP),ticks,skipLast)
+	b.status.apply(id,rank if rank>0 else int(spec.level),roundi(duration/STEP),ticks,skipLast,potency)
 
 func ignite(enemy: Ball,source: String,rank:=1):
 	if rank<=0:
