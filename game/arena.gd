@@ -33,7 +33,8 @@ const SWEEP = [preload("res://art/fx/sweep_0.png"),
 	preload("res://art/fx/sweep_5.png"),
 	preload("res://art/fx/sweep_6.png"),
 	preload("res://art/fx/sweep_7.png")]
-const ENCHANT_NAMES = {"fortune":"大运","channeling":"引雷","riptide":"激流","loyalty":"忠诚","impaling":"穿刺","sharpness":"锋利","durability":"耐久","sweeping":"横扫之刃","fire":"火焰附加","knockback":"击退","looting":"抢夺","mending":"经验修补","power":"力量","punch":"冲击","flame":"火矢","infinity":"无限","efficiency":"效率"}
+const BrewView = preload("res://game/brew-view.gd")
+const ENCHANT_NAMES = {"purification":"提纯","lasting":"持久","fortune":"大运","channeling":"引雷","riptide":"激流","loyalty":"忠诚","impaling":"穿刺","sharpness":"锋利","durability":"耐久","sweeping":"横扫之刃","fire":"火焰附加","knockback":"击退","looting":"抢夺","mending":"经验修补","power":"力量","punch":"冲击","flame":"火矢","infinity":"无限","efficiency":"效率"}
 var fire_audio := AudioStreamPlayer.new()
 const SPARK = preload("res://art/fx/critical_hit.png")
 var blockEffects := preload("res://game/block-effects.gd").new()
@@ -110,6 +111,8 @@ func advance():
 	if sim.finished:
 		return
 	sim.step()
+	for cue in sim.brewing.events:
+		Sfx.play(self,BrewView.AUDIO[cue],-10)
 	blockEffects.advance(self)
 	if sim.end_tick==sim.ticks:
 		end_time = Time.get_ticks_msec()
@@ -230,6 +233,7 @@ func _draw() -> void:
 		var mark := bottom+Vector2(-110,52)
 		draw_string_outline(font,mark,"@MRevenger",HORIZONTAL_ALIGNMENT_CENTER,220,19,4,Color(0,0,0,0.45))
 		draw_string(font,mark,"@MRevenger",HORIZONTAL_ALIGNMENT_CENTER,220,19,Color(1,1,1,0.62))
+	BrewView.pools(self)
 	for b in sim.balls:
 		if b.hp==0 and sim.ticks-b.death_tick>=Simulation.FALL_TICKS:
 			continue
@@ -250,12 +254,14 @@ func _draw() -> void:
 		elif b.stand:
 			size /= 1.11803
 		if b.hp==0:
-			var icon = Effects.CART if b.cart else TRIDENT if b.trident else BOW if b.bow else (SWORD if b.sword else (AXE if b.axe else TEST))
+			var icon = BrewView.STAND if not b.brew.is_empty() else Effects.CART if b.cart else TRIDENT if b.trident else BOW if b.bow else (SWORD if b.sword else (AXE if b.axe else TEST))
 			Death.paint(self,get_arena_transform(),icon,b,sim.ticks-b.death_tick)
 		else:
 			var opacity: float = Simulation.rules.effects.invisibility.opacity if b.status.level("invisibility") else 1.0
 			var tint := Color(2.6,0.65,0.65,opacity) if sim.ticks-b.hit_tick<15 else Color(1.45,1.45,1.45,opacity)
-			if b.cart:
+			if not b.brew.is_empty():
+				BrewView.stand(self,b,tint)
+			elif b.cart:
 				Effects.drawCart(self,b,get_arena_transform(),tint)
 			elif b.trident:
 				draw_current(b)
@@ -283,6 +289,7 @@ func _draw() -> void:
 	for b in sim.balls:
 		Effects.drawStatusFx(self,b)
 		draw_effects(b)
+	BrewView.projectiles(self)
 	for shot in sim.arrows:
 		var tail: Vector2 = shot.pos-shot.direction*26
 		for j in 5:
@@ -460,6 +467,11 @@ func draw_skills(b: Simulation.Ball):
 	if b.stand:
 		var point := screen_point(b.pos)+Vector2(-33,b.radius*camera_zoom+22)
 		label(point.x,point.y,"%.1f s" % maxf(0,(b.skillReadyTick-maxi(sim.ticks,b.stunUntil))*Simulation.STEP),AMBER,16)
+	if not b.brew.is_empty():
+		var anchor := screen_point(b.pos)+Vector2(-32,b.radius*camera_zoom+8)
+		draw_bar(anchor,b.cooldown_progress(sim.ticks),Color("89dcff"))
+		if b.brew.work>0:
+			draw_bar(anchor+Vector2(0,13),1.0-float(b.brew.work)/b.brew.total,Color("ed99ff"))
 	if not (b.axe or b.sword or b.bow or b.trident):
 		if not b.enchants.is_empty():
 			draw_enchants(b,screen_point(b.pos).round(),b.radius*camera_zoom)
@@ -493,7 +505,7 @@ func draw_enchants(b: Simulation.Ball,p: Vector2,radius: float):
 	var box := Rect2(origin,Vector2(134,height))
 	draw_rect(box,Color("100317ed"))
 	draw_rect(box.grow(-2),Color("4b178b"),false,2)
-	label(origin.x+10,origin.y+22,"矿车" if b.cart else "三叉戟" if b.trident else "铁剑" if b.sword else ("钻石斧" if b.axe else ("弓" if b.bow else "盔甲架")),WHITE,17)
+	label(origin.x+10,origin.y+22,"酿造台" if not b.brew.is_empty() else "矿车" if b.cart else "三叉戟" if b.trident else "铁剑" if b.sword else ("钻石斧" if b.axe else ("弓" if b.bow else "盔甲架")),WHITE,17)
 	draw_line(origin+Vector2(9,30),origin+Vector2(125,30),Color("44354e"))
 	var y := origin.y+51
 	for key in b.enchants:

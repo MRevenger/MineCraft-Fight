@@ -21,6 +21,7 @@ const EXTRA := {
 		["min_speed","最低冲刺速度",1,9999,1],["max_speed","最高冲刺速度",1,9999,1],
 		["min_damage","最低冲刺伤害",0,99999,1],["max_damage","最高冲刺伤害",0,99999,1]
 	],
+	"brewing_stand": [],
 	"minecart": [
 		["speedLimit","速度上限",1,9999,1],["damageRatio","撞击伤害（%）",0,9999,0.1,100],
 		["impactVelocityRatio","击退速度（%）",0,999,0.1,100],["wallJitterDegrees","撞墙扰动 ±°",0,89,0.1],
@@ -94,6 +95,9 @@ static func loadPresets(path: String,db) -> void:
 			return
 		ids[p.id] = true
 	db.presets = data.presets
+	if data.get("presetVersion",0)<11:
+		db.addBrewer()
+		ids["brewing_stand"] = true
 	for group in db.teams:
 		for id in group.keys():
 			if not ids.has(id):
@@ -109,6 +113,7 @@ static func savePresets(path: String,presets: Array,rules: Dictionary) -> bool:
 			return false
 		migrateFire(existing)
 		data.merge(existing,true)
+	data.presetVersion = 11
 	data.presets = presets
 	var temp := path+".tmp"
 	var f := FileAccess.open(temp,FileAccess.WRITE)

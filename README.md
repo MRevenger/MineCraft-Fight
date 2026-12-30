@@ -41,6 +41,27 @@
 | 三叉戟 | 1000 | 静止蓄力，受伤提前冲刺。穿透敌人，撞墙或满 2 秒停止。 |
 | 盔甲架 | 3000 | 体形为普通角色的 3 倍，默认无碰撞伤害。技能 CD 默认 45 秒，可在预设中修改，到时秒杀其余所有角色，包括友军。 |
 | 矿车 | 500 | 矿车初速 50，穿过敌人时按撞击前速度的一半造成伤害，沿行驶方向给目标叠加撞击前车速的 25%，不触发撞墙伤害，随后按预设的「移速增加」百分比加速（默认 10%，填 0 可关闭），速度上限 9999。同一目标脱离后再次接触才会结算。可附魔耐久、经验修补和大运 I。三种附魔均可抽取时，大运概率为 1%，命中后目标眩晕 2 秒，结束后以叠加击退后的速度继续移动。 |
+| 酿造台 | 1000 | 每轮三瓶，依次自饮、喷溅或投掷滞留药水。 |
+
+### 酿造台
+
+默认生命 1000，移速 100，索敌 400 码。开局等待 5 秒，酿造 3 秒，获得三瓶药水时立即开始下一次冷却。蓝条显示冷却，紫条显示酿造。饮用耗时 1.6 秒，投掷以落地为完成。每次用完等待 0.5 秒，上一轮还没喝完时，新药按顺序排队。负面喷溅没有目标时保留在手中，等敌人进入视野再扔。
+
+- 在预设中修改酿造时间和间隔。耐久每级减伤 20%，效率每级缩短基础酿造时间 10%，不影响间隔。提纯每级提高一级，最高 III，只取不超过目标等级的合法档位。持久每级延长 20%，最高 III，不增加瞬间伤害或治疗量。
+- 修改 `config.json` 的 `brewing_stand` 后重启。先按 `pool` 的权重抽效果，再按 `levels` 抽等级。应用提纯后，支持延长的等级有 20% 概率使用延长版。最后按 `positiveTypes` 或 `negativeTypes` 抽瓶型。持久倍率由 `enchants.lasting.bonus` 决定。
+- 正面药水默认 40% 自饮、40% 朝自己或友军喷溅、20% 滞留。负面药水默认 75% 朝最近可见敌人喷溅、25% 滞留。[喷溅](https://minecraft.wiki/w/Splash_Potion)对指定阵营生效，落点在出手时确定，直接命中效果完整，外围在 4 格内随距离衰减。
+- [滞留云](https://minecraft.wiki/w/Lingering_Potion)随机落在索敌范围内的可通行地面，1 秒后生效，初始半径 3 格，30 秒内收缩。每影响一个角色额外缩小半格，同一角色每秒最多触发一次，所有阵营均受影响。持续时间为原值的四分之一，瞬间效果按一半结算。
+
+| Java 版药水 | 普通 | 延长 | 强化 |
+| --- | --- | --- | --- |
+| [迅捷](https://minecraft.wiki/w/Potion_of_Swiftness)、[力量](https://minecraft.wiki/w/Potion_of_Strength) | 180 秒 | 480 秒 | II 级 90 秒 |
+| [再生](https://minecraft.wiki/w/Potion_of_Regeneration) | 45 秒 | 90 秒 | II 级 22.5 秒 |
+| [抗火](https://minecraft.wiki/w/Potion_of_Fire_Resistance)、[隐身](https://minecraft.wiki/w/Potion_of_Invisibility) | 180 秒 | 480 秒 | 无 |
+| [迟缓](https://minecraft.wiki/w/Potion_of_Slowness) | 90 秒 | 240 秒 | IV 级 20 秒 |
+| [虚弱](https://minecraft.wiki/w/Potion_of_Weakness) | 90 秒 | 240 秒 | 无 |
+| [剧毒](https://minecraft.wiki/w/Potion_of_Poison) | 45 秒 | 90 秒 | II 级 21.6 秒 |
+| [治疗](https://minecraft.wiki/w/Potion_of_Healing) | 200 点 | 无 | II 级 400 点 |
+| [伤害](https://minecraft.wiki/w/Potion_of_Harming) | 300 点 | 无 | II 级 600 点 |
 
 ## 从源码构建
 

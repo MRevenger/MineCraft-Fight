@@ -26,6 +26,7 @@ class Ball:
 	var fieldId := ""
 	var fieldScale := 1.0
 	var slimeTick := -1
+	var brew := {}
 	var cart := false
 	var speedGain := 0.0
 	var cartContacts := {}
@@ -120,6 +121,8 @@ class Ball:
 		return true
 
 	func interval() -> float:
+		if not brew.is_empty():
+			return cooldown
 		if bow:
 			return maxf(stats.min_interval,cooldown*bow_factor())
 		return maxf(STEP,cooldown*(1.0-bonus("efficiency")))
@@ -131,6 +134,8 @@ class Ball:
 		return clampf(stats.draw_seconds*bow_factor(),STEP,interval())
 
 	func cooldown_progress(tick: int) -> float:
+		if not brew.is_empty():
+			return 1.0-float(brew.cd)/brew.period
 		if trident:
 			if dashing:
 				return 1.0
@@ -206,6 +211,7 @@ var impacts := {}
 var drains := []
 var arrows: Array[Dictionary] = []
 var arrow_hit_tick := -1
+var brewing := preload("res://game/brewing.gd").new()
 var carts: Array[Ball] = []
 
 func configure(map: Dictionary, lineup: Array) -> bool:
@@ -375,6 +381,7 @@ func reset() -> bool:
 			for entry in spawns:
 				entry[1] = Vector2.from_angle(match_rng.randf_range(0,TAU))*entry[1].length()
 	carts.clear()
+	brewing.reset()
 	arrows.clear()
 	arrow_hit_tick = -1
 	drains.clear()
@@ -408,6 +415,8 @@ func reset() -> bool:
 			b.team = unit.team
 			b.damage = int(unit.damage)
 			b.cooldown = unit.cd
+			if unit.get("kind","")=="brewing_stand":
+				brewing.setup(b,unit.get("brewSeconds",3.0),STEP)
 			b.skillReadyTick = maxi(1,roundi(b.cooldown/STEP))
 			b.cart = unit.get("kind","test")=="minecart"
 			if b.cart:
@@ -431,6 +440,7 @@ func step() -> void:
 	if finished:
 		return
 	ticks += 1
+	brewing.events.clear()
 	blocks.beginTick(ticks)
 	if end_tick>=0:
 		finished = ticks-end_tick>=DEATH_TICKS
@@ -515,6 +525,7 @@ func step() -> void:
 	if not carts.is_empty():
 		moveCarts()
 	move_arrows()
+	brewing.step(self)
 	var attacked := false
 	for b in balls:
 		if b.hp<=0:

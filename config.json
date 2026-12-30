@@ -1,4 +1,190 @@
 {
+  "brewing_stand": {
+    "radius": 22,
+    "tracking": 400,
+    "drinkSeconds": 1.6,
+    "gapSeconds": 0.5,
+    "throwSpeed": 800,
+    "splashBlocks": 4,
+    "cloudBlocks": 3,
+    "cloudSeconds": 30,
+    "cloudCostBlocks": 0.5,
+    "cloudDelay": 1,
+    "cloudRepeat": 1,
+    "cloudDurationScale": 0.25,
+    "extendedChance": 0.2,
+    "positiveTypes": {
+      "drink": 40,
+      "splash": 40,
+      "lingering": 20
+    },
+    "negativeTypes": {
+      "splash": 75,
+      "lingering": 25
+    },
+    "pool": {
+      "speed": {
+        "weight": 10,
+        "negative": false,
+        "levels": {
+          "1": {
+            "weight": 75,
+            "seconds": 180,
+            "extended": 480
+          },
+          "2": {
+            "weight": 25,
+            "seconds": 90
+          }
+        }
+      },
+      "strength": {
+        "weight": 10,
+        "negative": false,
+        "levels": {
+          "1": {
+            "weight": 75,
+            "seconds": 180,
+            "extended": 480
+          },
+          "2": {
+            "weight": 25,
+            "seconds": 90
+          }
+        }
+      },
+      "regeneration": {
+        "weight": 12,
+        "negative": false,
+        "levels": {
+          "1": {
+            "weight": 75,
+            "seconds": 45,
+            "extended": 90
+          },
+          "2": {
+            "weight": 25,
+            "seconds": 22.5
+          }
+        }
+      },
+      "fire_resistance": {
+        "weight": 4,
+        "negative": false,
+        "levels": {
+          "1": {
+            "weight": 75,
+            "seconds": 180,
+            "extended": 480
+          }
+        }
+      },
+      "invisibility": {
+        "weight": 5,
+        "negative": false,
+        "levels": {
+          "1": {
+            "weight": 75,
+            "seconds": 180,
+            "extended": 480
+          }
+        }
+      },
+      "healing": {
+        "weight": 10,
+        "negative": false,
+        "levels": {
+          "1": {
+            "weight": 75,
+            "seconds": 0
+          },
+          "2": {
+            "weight": 25,
+            "seconds": 0
+          }
+        },
+        "amount": 200
+      },
+      "slowness": {
+        "weight": 12,
+        "negative": true,
+        "levels": {
+          "1": {
+            "weight": 75,
+            "seconds": 90,
+            "extended": 240
+          },
+          "4": {
+            "weight": 25,
+            "seconds": 20
+          }
+        }
+      },
+      "weakness": {
+        "weight": 10,
+        "negative": true,
+        "levels": {
+          "1": {
+            "weight": 75,
+            "seconds": 90,
+            "extended": 240
+          }
+        }
+      },
+      "poison": {
+        "weight": 14,
+        "negative": true,
+        "levels": {
+          "1": {
+            "weight": 75,
+            "seconds": 45,
+            "extended": 90
+          },
+          "2": {
+            "weight": 25,
+            "seconds": 21.6
+          }
+        }
+      },
+      "harming": {
+        "weight": 13,
+        "negative": true,
+        "levels": {
+          "1": {
+            "weight": 75,
+            "seconds": 0
+          },
+          "2": {
+            "weight": 25,
+            "seconds": 0
+          }
+        },
+        "amount": 300
+      }
+    },
+    "enchants": {
+      "durability": {
+        "max": 4,
+        "weight": 12,
+        "bonus": 0.2
+      },
+      "efficiency": {
+        "max": 5,
+        "weight": 12,
+        "bonus": 0.1
+      },
+      "purification": {
+        "max": 3,
+        "weight": 6,
+        "bonus": 1
+      },
+      "lasting": {
+        "max": 3,
+        "weight": 8,
+        "bonus": 0.2
+      }
+    }
+  },
   "effects": {
     "speed": {"level": 1, "seconds": 30, "perLevel": 0.20},
     "slowness": {"level": 1, "seconds": 15, "perLevel": 0.15},
