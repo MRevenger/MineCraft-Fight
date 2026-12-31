@@ -11,7 +11,8 @@ const BOW := {"id":"bow","kind":"bow","name":"弓","hp":1000,"damage":50,"cd":1.
 const TRIDENT := {"id":"trident","kind":"trident","name":"三叉戟","hp":1000,"damage":0,"cd":3.0,"speed":100}
 const CART := {"id":"minecart","kind":"minecart","name":"矿车","hp":500,"damage":0,"cd":0.0,"speed":50}
 const BREWER := {"id":"brewing_stand","kind":"brewing_stand","name":"酿造台","hp":1000,"damage":0,"cd":5.0,"brewSeconds":3.0,"speed":100}
-var presets := [TEST.duplicate(),AXE.duplicate(),SWORD.duplicate(),BOW.duplicate(),TRIDENT.duplicate(),CART.duplicate(),BREWER.duplicate()]
+const TABLE := {"id":"enchanting_table","kind":"enchanting_table","name":"附魔台","hp":1000,"damage":100,"cd":5.0,"speed":100}
+var presets := [TEST.duplicate(),AXE.duplicate(),SWORD.duplicate(),BOW.duplicate(),TRIDENT.duplicate(),CART.duplicate(),BREWER.duplicate(),TABLE.duplicate()]
 var teams := [{"diamond_axe":2},{"iron_sword":2}]
 var writable := true
 
@@ -88,15 +89,17 @@ func load_data():
 		presets.append(cart)
 
 	if data.get("combat_version",0)<11:
-		addBrewer()
+		addDefault(BREWER)
+	if data.get("combat_version",0)<12:
+		addDefault(TABLE)
 
-func addBrewer():
-	var item := BREWER.duplicate()
+func addDefault(template: Dictionary):
+	var item := template.duplicate()
 	for p in presets:
 		if p.get("kind","")==item.kind or p.id==item.id:
 			return
 		if p.name==item.name:
-			item.name = "酿造台 · 默认"
+			item.name += " · 默认"
 	presets.append(item)
 
 func save() -> bool:
@@ -105,7 +108,7 @@ func save() -> bool:
 	var file := FileAccess.open(path+".tmp",FileAccess.WRITE)
 	if file==null:
 		return false
-	file.store_string(JSON.stringify({"combat_version":11,"maps":maps,"presets":presets,"teams":teams}))
+	file.store_string(JSON.stringify({"combat_version":12,"maps":maps,"presets":presets,"teams":teams}))
 	file.flush()
 	var ok := file.get_error()==OK
 	file.close()

@@ -34,7 +34,9 @@ static func roll(b,rng: RandomNumberGenerator) -> Dictionary:
 	var key := pick(rng,spec.levels)
 	if key.is_empty():
 		return {}
-	var cap := int(key)+int(b.bonus("purification"))
+	var cap := maxi(1,int(key)+int(b.bonus("purification")))
+	if int(key)>cap:
+		key = "1"
 	for candidate in spec.levels:
 		if int(key)<int(candidate) and int(candidate)<=cap:
 			key = candidate

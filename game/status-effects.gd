@@ -23,10 +23,42 @@ static func period(spec: Dictionary,rank: int) -> int:
 	var immune := int(spec.get("immunityTicks",0))
 	return CONFIG_TICK*base*maxi(1,ceili(float(immune)/base))
 
-func apply(id: String,rank: int,frames: int,tick: int,skipLast:=false,potency:=1.0):
+# Keep one HUD icon while each burn source owns its expiry and tick phase.
+func addBurn(source: String,frames: int,tick: int,skipLast: bool):
+	var interval := period(cfg.burning,1)
+	var burn: Dictionary = active.get("burning",{"level":1,"end":0,"sources":{}})
+	var timer: Dictionary = burn.sources.get(source,{"next":tick+interval,"end":0,"skipLast":false})
+	var until := tick+frames
+	if until>=timer.end:
+		timer.skipLast = skipLast if until>timer.end else (skipLast and timer.skipLast)
+		timer.end = until
+	burn.sources[source] = timer
+	burn.end = maxi(burn.end,until)
+	active.burning = burn
+
+func advanceBurn(sim,b,burn: Dictionary):
+	var hits := 0
+	var tick: int = sim.ticks
+	for source in burn.sources.keys():
+		var timer: Dictionary = burn.sources[source]
+		if tick>timer.end:
+			burn.sources.erase(source)
+		elif tick>=timer.next:
+			timer.next += period(cfg.burning,1)
+			if not timer.skipLast or tick<timer.end:
+				hits += 1
+	if burn.sources.is_empty():
+		remove("burning")
+	elif hits>0 and not active.has("fire_resistance"):
+		b.pending += mini(2,hits)*int(cfg.burning.amount)*(2 if sim.environment=="下界" else 1)
+
+func apply(id: String,rank: int,frames: int,tick: int,skipLast:=false,potency:=1.0,burnSource:="normal"):
 	if not cfg.has(id) or rank<1 or frames<=0:
 		return
-	if id in ["blindness","invisibility","fire_resistance","burning"]:
+	if id=="burning":
+		addBurn(burnSource,frames,tick,skipLast)
+		return
+	if id in ["blindness","invisibility","fire_resistance"]:
 		rank = 1
 	rank = mini(MAX_LEVEL,rank)
 	var spec: Dictionary = cfg[id]
@@ -40,19 +72,16 @@ func apply(id: String,rank: int,frames: int,tick: int,skipLast:=false,potency:=1
 	if not previous.is_empty():
 		if previous.end>end:
 			return
-		if previous.end==end:
-			skipLast = skipLast and previous.skipLast
-	doses[strength] = {"level":rank,"potency":potency,"end":end,"skipLast":skipLast,"interval":interval}
+	doses[strength] = {"level":rank,"potency":potency,"end":end,"interval":interval}
 	if not old.is_empty() and old.strength>=strength:
 		if old.strength==strength:
 			old.end = end
-			old.skipLast = skipLast
 		return
 	var nextTick := tick+interval
 	if not old.is_empty() and old.interval==interval:
 		nextTick = old.next
 	active[id] = {"level":rank,"potency":potency,"strength":strength,"end":end,"doses":doses,
-		"interval":interval,"next":nextTick,"skipLast":skipLast,"start":tick}
+		"interval":interval,"next":nextTick,"start":tick}
 	if id=="absorption":
 		shield = roundi(spec.perLevel*rank)
 	refresh()
@@ -65,6 +94,9 @@ func advance(sim,b):
 	var tick: int = sim.ticks
 	for id in active.keys():
 		var dose: Dictionary = active[id]
+		if id=="burning":
+			advanceBurn(sim,b,dose)
+			continue
 		if tick>dose.end:
 			var best := 0.0
 			for strength in dose.doses.keys():
@@ -97,9 +129,6 @@ func advance(sim,b):
 				b.poisonDamage += roundi(amount*sim.poison_multiplier)
 			"wither":
 				b.pending += amount
-			"burning":
-				if not active.has("fire_resistance") and not (dose.skipLast and tick==dose.end):
-					b.pending += amount*(2 if sim.environment=="下界" else 1)
 
 func outputScale() -> float:
 	var bonus := float(cfg.strength.get("ratioPerLevel",0.3))*magnitude("strength")

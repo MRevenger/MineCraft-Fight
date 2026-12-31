@@ -34,7 +34,8 @@ const SWEEP = [preload("res://art/fx/sweep_0.png"),
 	preload("res://art/fx/sweep_6.png"),
 	preload("res://art/fx/sweep_7.png")]
 const BrewView = preload("res://game/brew-view.gd")
-const ENCHANT_NAMES = {"purification":"提纯","lasting":"持久","fortune":"大运","channeling":"引雷","riptide":"激流","loyalty":"忠诚","impaling":"穿刺","sharpness":"锋利","durability":"耐久","sweeping":"横扫之刃","fire":"火焰附加","knockback":"击退","looting":"抢夺","mending":"经验修补","power":"力量","punch":"冲击","flame":"火矢","infinity":"无限","efficiency":"效率"}
+const EnchantView = preload("res://game/enchant-view.gd")
+const ENCHANT_NAMES = {"binding":"绑定诅咒","vanishing":"消失诅咒","purification":"提纯","lasting":"持久","fortune":"大运","channeling":"引雷","riptide":"激流","loyalty":"忠诚","impaling":"穿刺","sharpness":"锋利","durability":"耐久","sweeping":"横扫之刃","fire":"火焰附加","knockback":"击退","looting":"抢夺","mending":"经验修补","power":"力量","punch":"冲击","flame":"火矢","infinity":"无限","efficiency":"效率"}
 var fire_audio := AudioStreamPlayer.new()
 const SPARK = preload("res://art/fx/critical_hit.png")
 var blockEffects := preload("res://game/block-effects.gd").new()
@@ -130,6 +131,8 @@ func advance():
 		burning = burning or (b.hp>0 and b.status.level("burning")>0)
 		hurt = hurt or b.hit_tick==sim.ticks
 		enchant = enchant or b.enchant_tick==sim.ticks
+		if b.bindTick==sim.ticks:
+			Sfx.play(self,preload("res://art/fx/binding-chain.ogg"),-9)
 		draw_sound = draw_sound or b.draw_tick==sim.ticks
 		if b.lightning_tick==sim.ticks:
 			Sfx.play(self,preload("res://art/fx/thunder1.ogg"),-9)
@@ -141,7 +144,9 @@ func advance():
 			fired = true
 		elif b.sword and b.last_attack==sim.ticks:
 			slash = true
-		elif b.last_attack==sim.ticks:
+		elif b.table and b.last_attack==sim.ticks:
+			Sfx.play(self,preload("res://art/fx/page-turn.ogg"),-5)
+		elif b.axe and b.last_attack==sim.ticks:
 			strike = strike or not b.critical
 			critical = critical or b.critical
 		poof = poof or (b.hp==0 and sim.ticks-b.death_tick==Simulation.FALL_TICKS)
@@ -254,12 +259,14 @@ func _draw() -> void:
 		elif b.stand:
 			size /= 1.11803
 		if b.hp==0:
-			var icon = BrewView.STAND if not b.brew.is_empty() else Effects.CART if b.cart else TRIDENT if b.trident else BOW if b.bow else (SWORD if b.sword else (AXE if b.axe else TEST))
+			var icon = EnchantView.TABLE if b.table else BrewView.STAND if not b.brew.is_empty() else Effects.CART if b.cart else TRIDENT if b.trident else BOW if b.bow else (SWORD if b.sword else (AXE if b.axe else TEST))
 			Death.paint(self,get_arena_transform(),icon,b,sim.ticks-b.death_tick)
 		else:
 			var opacity: float = Simulation.rules.effects.invisibility.opacity if b.status.level("invisibility") else 1.0
 			var tint := Color(2.6,0.65,0.65,opacity) if sim.ticks-b.hit_tick<15 else Color(1.45,1.45,1.45,opacity)
-			if not b.brew.is_empty():
+			if b.table:
+				EnchantView.altar(self,b,tint)
+			elif not b.brew.is_empty():
 				BrewView.stand(self,b,tint)
 			elif b.cart:
 				Effects.drawCart(self,b,get_arena_transform(),tint)
@@ -284,6 +291,8 @@ func _draw() -> void:
 			else:
 				draw_texture_rect(TEST, Rect2(p-size/2,size), false, tint)
 			StatusView.particles(self,b)
+			if sim.ticks<b.boundUntil:
+				EnchantView.chains(self,b)
 			if b.status.level("burning")>0:
 				draw_texture_rect_region(FIRE,Rect2(p-Vector2(29,37),Vector2(58,64)),Rect2(0,floori(sim.ticks/5.0)%32*16,16,16),Color(1,1,1,0.85))
 	for b in sim.balls:
@@ -291,6 +300,9 @@ func _draw() -> void:
 		draw_effects(b)
 	BrewView.projectiles(self)
 	for shot in sim.arrows:
+		if shot.source.table:
+			EnchantView.projectile(self,shot)
+			continue
 		var tail: Vector2 = shot.pos-shot.direction*26
 		for j in 5:
 			var color := Color("ffb342") if shot.level>0 else Color("e4faff")
@@ -467,6 +479,11 @@ func draw_skills(b: Simulation.Ball):
 	if b.stand:
 		var point := screen_point(b.pos)+Vector2(-33,b.radius*camera_zoom+22)
 		label(point.x,point.y,"%.1f s" % maxf(0,(b.skillReadyTick-maxi(sim.ticks,b.stunUntil))*Simulation.STEP),AMBER,16)
+	if b.table:
+		var origin := screen_point(b.pos)+Vector2(-32,b.radius*camera_zoom+8)
+		draw_bar(origin,b.cooldown_progress(sim.ticks),Color.WHITE)
+		var fraction := clampf(1.0-(b.skillReadyTick-maxi(sim.ticks,b.stunUntil))*Simulation.STEP/b.skillInterval(),0,1)
+		draw_bar(origin+Vector2(0,13),fraction,Color("cd92ff"))
 	if not b.brew.is_empty():
 		var anchor := screen_point(b.pos)+Vector2(-32,b.radius*camera_zoom+8)
 		draw_bar(anchor,b.cooldown_progress(sim.ticks),Color("89dcff"))
@@ -505,13 +522,15 @@ func draw_enchants(b: Simulation.Ball,p: Vector2,radius: float):
 	var box := Rect2(origin,Vector2(134,height))
 	draw_rect(box,Color("100317ed"))
 	draw_rect(box.grow(-2),Color("4b178b"),false,2)
-	label(origin.x+10,origin.y+22,"酿造台" if not b.brew.is_empty() else "矿车" if b.cart else "三叉戟" if b.trident else "铁剑" if b.sword else ("钻石斧" if b.axe else ("弓" if b.bow else "盔甲架")),WHITE,17)
+	label(origin.x+10,origin.y+22,"附魔台" if b.table else "酿造台" if not b.brew.is_empty() else "矿车" if b.cart else "三叉戟" if b.trident else "铁剑" if b.sword else ("钻石斧" if b.axe else ("弓" if b.bow else "盔甲架")),WHITE,17)
 	draw_line(origin+Vector2(9,30),origin+Vector2(125,30),Color("44354e"))
 	var y := origin.y+51
 	for key in b.enchants:
-		var level: int = b.enchants[key]
+		var negative: bool = b.enchants[key]<0
+		var prefix := "逆" if negative and key not in ["vanishing","binding"] else ""
+		var level := absi(b.enchants[key])
 		var roman: String = ["","I","II","III","IV","V"][level] if level<=5 else str(level)
-		label(origin.x+10,y,ENCHANT_NAMES[key]+" "+roman,Color("c3bbcc"),16)
+		label(origin.x+10,y,prefix+ENCHANT_NAMES[key]+" "+roman,Color("ff5555" if negative else "c3bbcc"),16)
 		y += 22
 
 static func half_hearts(hp: int, maximum: int) -> int:

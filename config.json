@@ -1,4 +1,26 @@
 {
+  "enchanting_table": {
+    "radius": 24,
+    "bookSeconds": 3,
+    "arrow_speed": 600,
+    "vanishingChance": 0.03,
+    "bindingChance": 0.03,
+    "bindingSeconds": 1,
+    "inverseWeights": {},
+    "enchants": {
+      "durability": {"max": 4, "weight": 30, "bonus": 0.2},
+      "fire": {"max": 2, "weight": 12, "bonus": 0},
+      "sharpness": {"max": 5, "weight": 30, "bonus": 0.3},
+      "power": {"max": 5, "weight": 30, "bonus": 0.3},
+      "efficiency": {"max": 5, "weight": 12, "bonus": 0.1},
+      "infinity": {"max": 1, "weight": 4, "bonus": 0.3},
+      "knockback": {"max": 2, "weight": 12, "bonus": 150},
+      "punch": {"max": 2, "weight": 12, "bonus": 150},
+      "mending": {"max": 5, "weight": 12, "bonus": 0.1},
+      "channeling": {"max": 1, "weight": 3, "bonus": 200},
+      "flame": {"max": 1, "weight": 12, "bonus": 0}
+    }
+  },
   "brewing_stand": {
     "radius": 22,
     "tracking": 400,

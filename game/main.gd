@@ -311,6 +311,8 @@ func damage_label(p) -> String:
 	return str(int(p.damage))
 
 func icon_for(p):
+	if p.get("kind","")=="enchanting_table":
+		return preload("res://art/mc/enchanting-table.png")
 	if p.get("kind","test")=="minecart":
 		return preload("res://art/mc/minecart.png")
 	if p.get("kind","")=="brewing_stand":
@@ -337,9 +339,10 @@ func presets(index=-1,via_setup=false,template=0):
 	if index<0 and not db.presets.is_empty():
 		index = 0
 	var is_new = index>=db.presets.size() or index<0
-	var model = [Library.TEST,Library.AXE,Library.SWORD,Library.BOW,Library.TRIDENT,Library.CART,Library.BREWER][int(template)].duplicate() if is_new else db.presets[index]
+	var model = [Library.TEST,Library.AXE,Library.SWORD,Library.BOW,Library.TRIDENT,Library.CART,Library.BREWER,Library.TABLE][int(template)].duplicate() if is_new else db.presets[index]
 	if is_new and int(template)==0:
 		model.cd = Simulation.rules.test.timeout_seconds
+	var table = model.get("kind","")=="enchanting_table"
 	var brewer = model.get("kind","")=="brewing_stand"
 	var cart = model.get("kind","test")=="minecart"
 	var trident = model.get("kind","test")=="trident"
@@ -383,13 +386,16 @@ func presets(index=-1,via_setup=false,template=0):
 		kind.add_item("三叉戟")
 		kind.add_item("矿车")
 		kind.add_item("酿造台")
+		kind.add_item("附魔台")
 		kind.select(int(template))
 		kind.item_selected.connect(func(i): presets(db.presets.size(),from_teams,i))
 	else:
-		text(Rect2(714,140,244,52),"酿造台" if brewer else "矿车" if cart else "三叉戟" if trident else "弓" if bow else ("铁剑" if sword else ("钻石斧" if axe else "盔甲架")),26,Color.WHITE,0)
+		text(Rect2(714,140,244,52),"附魔台" if table else "酿造台" if brewer else "矿车" if cart else "三叉戟" if trident else "弓" if bow else ("铁剑" if sword else ("钻石斧" if axe else "盔甲架")),26,Color.WHITE,0)
 	var roleId = model.get("kind","test")
 	var stats = Simulation.unitStats(model)
-	if brewer:
+	if table:
+		text(Rect2(714,195,490,40),"投书间隔 %.2f 秒    友方强化    敌方逆附魔或诅咒" % stats.bookSeconds,18,GOLD,0)
+	elif brewer:
 		text(Rect2(714,195,490,40),"每轮 3 瓶    用药间隔 %.2f 秒    索敌 %d" % [stats.gapSeconds,stats.tracking],18,GOLD,0)
 	elif cart:
 		text(Rect2(714,195,490,40),"穿透撞击    伤害 = %s    速度上限 %d" % [damage_label(model),stats.speedLimit],18,GOLD,0)
@@ -405,7 +411,7 @@ func presets(index=-1,via_setup=false,template=0):
 	var firstBasic = page.get_child_count()
 	for i in 5:
 		var y = 246+i*68
-		text(Rect2(610,y,205,48),["预设名称","生命值","酿造时间（秒）" if brewer else "移速增加（%）" if cart else "伤害","酿造间隔（秒）" if brewer else "撞击条件" if cart else "蓄力间隔（秒）" if trident else "攻击间隔（秒）" if axe or sword or bow or trident else "技能 CD（秒）","初始速度（码/秒）" if cart else "速度（像素/秒）"][i],21,SOFT,0)
+		text(Rect2(610,y,205,48),["预设名称","生命值","书本伤害" if table else "酿造时间（秒）" if brewer else "移速增加（%）" if cart else "伤害","酿造间隔（秒）" if brewer else "撞击条件" if cart else "蓄力间隔（秒）" if trident else "攻击间隔（秒）" if axe or sword or bow or trident else "技能 CD（秒）","初始速度（码/秒）" if cart else "速度（像素/秒）"][i],21,SOFT,0)
 		var spec = [["name"],["hp",1,9999,1],["damage",0,9999,1],["cd",0.01,999,0.01],["speed",0,9999 if cart else 800,1]][i]
 		var r = Rect2(826,y,306,49)
 		if brewer and i==2:
@@ -552,17 +558,23 @@ func enchant_picker(kind,initial):
 	var overlay = put(ColorRect.new(),Rect2(0,0,1280,800))
 	overlay.name = "Picker"
 	overlay.color = Color(0,0,0,0.76)
-	panel(Rect2(350,91,580,622),Color("21172b"),overlay)
-	text(Rect2(370,109,540,52),"初始附魔",26,GOLD,1,overlay)
 	var values = {}
 	var specs = Simulation.rules[kind].enchants
+	var wide = specs.size()>7
+	var col = 0
+	panel(Rect2(145,91,990,622) if wide else Rect2(350,91,580,622),Color("21172b"),overlay)
+	text(Rect2(370,109,540,52),"初始附魔",26,GOLD,1,overlay)
 	var y = 175
 	for key in specs:
-		text(Rect2(408,y,190,48),preload("res://game/arena.gd").ENCHANT_NAMES[key],21,Color.WHITE,0,overlay)
-		var amount = text(Rect2(682,y,96,48),str(int(initial.get(key,0))),22,Color.WHITE,1,overlay)
+		if wide and y>540:
+			col = 1
+			y = 175
+		var dx = (-230+475*col) if wide else 0
+		text(Rect2(408+dx,y,190,48),preload("res://game/arena.gd").ENCHANT_NAMES[key],21,Color.WHITE,0,overlay)
+		var amount = text(Rect2(682+dx,y,96,48),str(int(initial.get(key,0))),22,Color.WHITE,1,overlay)
 		values[key] = amount
 		for d in [-1,1]:
-			button(Rect2(610 if d<0 else 790,y,64,46),"−" if d<0 else "+",func():
+			button(Rect2((610 if d<0 else 790)+dx,y,64,46),"−" if d<0 else "+",func():
 				amount.text = str(clampi(int(amount.text)+d,0,int(specs[key].max)))
 			,overlay)
 		y += 61
@@ -617,7 +629,7 @@ func setup():
 		panel(Rect2(0,0,620,68),Color("222222aa"),row)
 		picture(Rect2(13,8,52,52),icon_for(p),row)
 		text(Rect2(80,0,318,38),p.name,21,Color.WHITE,0,row)
-		text(Rect2(80,34,318,29),"HP %d    酿造 %.2fs    CD %.2fs" % [p.hp,p.get("brewSeconds",3),p.cd] if p.get("kind","")=="brewing_stand" else "HP %d    加速 %s%%    初速 %d" % [p.hp,str(snappedf(p.get("speedGain",Simulation.rules.minecart.speedGain)*100,0.1)),p.speed] if p.get("kind","")=="minecart" else "HP %d    伤害 %s    CD %.1fs" % [p.hp,damage_label(p),p.cd],16,SOFT,0,row)
+		text(Rect2(80,34,318,29),"HP %d    附魔间隔 %.2fs" % [p.hp,p.cd] if p.get("kind","")=="enchanting_table" else "HP %d    酿造 %.2fs    CD %.2fs" % [p.hp,p.get("brewSeconds",3),p.cd] if p.get("kind","")=="brewing_stand" else "HP %d    加速 %s%%    初速 %d" % [p.hp,str(snappedf(p.get("speedGain",Simulation.rules.minecart.speedGain)*100,0.1)),p.speed] if p.get("kind","")=="minecart" else "HP %d    伤害 %s    CD %.1fs" % [p.hp,damage_label(p),p.cd],16,SOFT,0,row)
 		var qty = text(Rect2(475,8,70,52),str(int(db.teams[team].get(p.id,0))),23,Color.WHITE,1,row)
 		counts.append(qty)
 		for delta in [-1,1]:
@@ -672,11 +684,11 @@ func picker():
 		var term = q.strip_edges().to_lower()
 		for p in db.presets:
 			var kind = p.get("kind","test")
-			var role = {"test":"盔甲架","diamond_axe":"钻石斧","iron_sword":"铁剑","bow":"弓","trident":"三叉戟","minecart":"矿车","brewing_stand":"酿造台"}[kind]
+			var role = {"test":"盔甲架","diamond_axe":"钻石斧","iron_sword":"铁剑","bow":"弓","trident":"三叉戟","minecart":"矿车","brewing_stand":"酿造台","enchanting_table":"附魔台"}[kind]
 			if term!="" and not (role+kind+p.name).to_lower().contains(term):
 				continue
 			var display = role if p.name==role else p.name+" · "+role
-			var i = list.add_item("%s    HP %d    酿造 %.2fs" % [display,p.hp,p.get("brewSeconds",3)] if kind=="brewing_stand" else "%s    HP %d    伤害 %s" % [display,p.hp,damage_label(p)],icon_for(p))
+			var i = list.add_item("%s    HP %d    附魔 %.2fs" % [display,p.hp,p.cd] if kind=="enchanting_table" else "%s    HP %d    酿造 %.2fs" % [display,p.hp,p.get("brewSeconds",3)] if kind=="brewing_stand" else "%s    HP %d    伤害 %s" % [display,p.hp,damage_label(p)],icon_for(p))
 			list.set_item_metadata(i,p.id)
 		btn.disabled = list.item_count==0
 		if not btn.disabled:
