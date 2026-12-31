@@ -29,10 +29,24 @@ static func miningTime(b) -> float:
 		speed /= 1+0.2*absi(efficiency)
 	return b.stats.mineSeconds*4.0/speed*(1+0.25*maxi(0,-level))
 
+# Cumulative percentages for one and two drops. The remainder yields three.
+const YIELD_THRESHOLDS := [Vector2i(70,95),Vector2i(55,90),Vector2i(40,80),Vector2i(25,70)]
+
 static func yieldCount(rng: RandomNumberGenerator,ore: String,fortune: int) -> int:
-	if ore=="netherite" or fortune<=0:
+	if ore=="netherite" and fortune<=0:
 		return 1
-	return maxi(1,rng.randi_range(0,fortune+1))
+	var cuts: Vector2i = YIELD_THRESHOLDS[clampi(fortune,0,YIELD_THRESHOLDS.size()-1)]
+	var roll := rng.randi_range(1,100)
+	return 1 if roll<=cuts.x else 2 if roll<=cuts.y else 3
+
+static func rollOre(rng: RandomNumberGenerator,tool: String,weights: Dictionary) -> String:
+	# A pending tool is visible during forging but cannot unlock ores yet.
+	var pool := {}
+	var highest := mini(TIERS.find(tool)+1,TIERS.size()-1)
+	for i in range(1,highest+1):
+		var ore: String = TIERS[i]
+		pool[ore] = weights.get(ore,0)
+	return Picker.pick(rng,pool)
 
 func step(sim):
 	for b in sim.balls:
@@ -68,7 +82,7 @@ func advance(sim,b):
 	m.progress += sim.STEP/maxf(sim.STEP,miningTime(b))
 	if m.progress>=1.0-0.000001:
 		m.progress = maxf(0,m.progress-1)
-		var ore := Picker.pick(sim.match_rng,b.stats.oreWeights)
+		var ore := rollOre(sim.match_rng,m.tool,b.stats.oreWeights)
 		if ore!="":
 			m.lastOre = ore
 			m.oreTick = sim.ticks

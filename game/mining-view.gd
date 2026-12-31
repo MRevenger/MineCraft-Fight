@@ -84,8 +84,11 @@ static func world(view):
 		if age<94:
 			var at: Vector2 = b.pos+Vector2(b.radius+2,-b.radius-age*0.34)
 			view.draw_texture_rect(METALS[b.mine.lastOre],Rect2(at,Vector2(19,19)),false,Color(1,1,1,minf(1,(94-age)/24.0)))
-			if b.mine.amount>1:
-				view.label(at.x+17,at.y+16,"×"+str(b.mine.amount),Color.WHITE,14)
+			var amount := "+"+str(b.mine.amount)
+			var pos := at+Vector2(18,16)
+			var alpha := minf(1,(94-age)/24.0)
+			view.draw_string_outline(view.font,pos,amount,HORIZONTAL_ALIGNMENT_LEFT,-1,15,4,Color(0,0,0,alpha))
+			view.label(pos.x,pos.y,amount,Color(1,1,1,alpha),15)
 		var swing: int = tick-b.mine.swing
 		if swing<36:
 			for n in 5:
