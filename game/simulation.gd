@@ -100,6 +100,9 @@ class Ball:
 	var shove_until := -1
 	var wall_damage := 0
 	var axe := false
+	var mine := {}
+	var gear := {}
+	var baseHp := 10
 	var sword := false
 	var stats: Dictionary
 	var facing := -PI/4
@@ -135,12 +138,18 @@ class Ball:
 			enchants.erase(key)
 		else:
 			enchants[key] = rank
+		if key=="durability":
+			var nextMax := maxi(1,roundi(baseHp*(1.0+bonus("durability"))))
+			hp = clampi(roundi(float(hp)*nextMax/max_hp),1 if hp>0 else 0,nextMax)
+			max_hp = nextMax
 		enchant_tick = tick
 
 	func skillInterval() -> float:
 		return maxf(STEP,cooldown*(1.0-bonus("efficiency"))) if table else cooldown
 
 	func interval() -> float:
+		if not mine.is_empty():
+			return cooldown
 		if table:
 			return maxf(STEP,stats.bookSeconds/maxf(0.1,1+bonus("infinity")))
 		if not brew.is_empty():
@@ -171,7 +180,7 @@ class Ball:
 		return clampf((tick-last_attack)*STEP/interval(),0,1)
 
 	func reach() -> float:
-		return stats.range+bonus("sweeping") if sword or axe else radius
+		return stats.range+bonus("sweeping") if sword or axe or not mine.is_empty() else radius
 
 	func attacks_needed() -> int:
 		return maxi(1,int(stats.attacks_per_enchant-bonus("looting")))
@@ -235,6 +244,8 @@ var impacts := {}
 var drains := []
 var arrows: Array[Dictionary] = []
 var arrow_hit_tick := -1
+const Mining = preload("res://game/mining.gd")
+var mining := Mining.new()
 var brewing := preload("res://game/brewing.gd").new()
 var carts: Array[Ball] = []
 
@@ -405,6 +416,7 @@ func reset() -> bool:
 			for entry in spawns:
 				entry[1] = Vector2.from_angle(match_rng.randf_range(0,TAU))*entry[1].length()
 	carts.clear()
+	mining = Mining.new()
 	brewing.reset()
 	arrows.clear()
 	arrow_hit_tick = -1
@@ -429,14 +441,17 @@ func reset() -> bool:
 			b.stand = unit.get("kind","test")=="test"
 			b.trident = unit.get("kind","test")=="trident"
 			b.bow = unit.get("kind","test")=="bow"
+			b.baseHp = int(unit.hp)
+			b.max_hp = b.baseHp
+			b.hp = b.max_hp
+			if unit.get("kind","")=="pickaxe":
+				Mining.setup(b)
 			for key in unit.get("enchants",{}):
 				b.grant_enchant(key,0,int(unit.enchants[key]))
 			b.radius = b.stats.radius
 			b.sword = unit.get("kind","test")=="iron_sword"
 			b.label = unit.name
 			b.axe = unit.get("kind","test")=="diamond_axe"
-			b.max_hp = int(unit.hp)
-			b.hp = b.max_hp
 			b.team = unit.team
 			b.damage = int(unit.damage)
 			b.cooldown = unit.cd
@@ -465,6 +480,7 @@ func step() -> void:
 	if finished:
 		return
 	ticks += 1
+	mining.cues.clear()
 	brewing.events.clear()
 	blocks.beginTick(ticks)
 	if end_tick>=0:
@@ -558,6 +574,7 @@ func step() -> void:
 	if not carts.is_empty():
 		moveCarts()
 	move_arrows()
+	mining.step(self)
 	brewing.step(self)
 	var attacked := false
 	for b in balls:
@@ -565,7 +582,7 @@ func step() -> void:
 			continue
 		attacked = attacked or b.pending>0 or b.poisonDamage>0
 	for b in balls:
-		if (b.axe or b.sword or b.bow or b.table) and b.hp>0 and not b.stunned(ticks) and aim_and_attack(b):
+		if (b.axe or b.sword or b.bow or b.table or not b.mine.is_empty()) and b.hp>0 and not b.stunned(ticks) and aim_and_attack(b):
 			attacked = true
 	if attacked or not impacts.is_empty():
 		settle_damage()
@@ -762,7 +779,9 @@ func aim_and_attack(b: Ball) -> bool:
 	b.critical = crit_ready(b)
 	b.last_attack = ticks
 	b.impact = target.pos
-	if b.axe:
+	if not b.mine.is_empty():
+		direct_hit(b,target,roundi(b.status.melee(b.damage)))
+	elif b.axe:
 		direct_hit(b,target,roundi(b.status.melee(b.damage)*maxf(0,1+b.bonus("sharpness"))*(b.stats.critical_multiplier if b.critical else 1.0)))
 	else:
 		sweep(b)
@@ -793,7 +812,11 @@ func sweep(b: Ball):
 func direct_hit(source: Ball,enemy: Ball,damage: int) -> bool:
 	if enemy.status.blockAttack(damage):
 		return false
+	var kind := "projectile" if source.bow or source.table else "melee"
+	damage = mining.defend(self,enemy,damage,kind,source)
 	enemy.pending += damage
+	if damage>0 and source.hp>0 and not source.gear.is_empty():
+		Mining.repair(self,source)
 	if damage>0 and source.hp>0 and source.bonus("mending")!=0:
 		drains.append([source,enemy,damage])
 	return true
@@ -840,13 +863,13 @@ func wall_impact(b: Ball,outward: Vector2):
 	var cfg = rules.wall_impact
 	var speed := maxf(0,b.velocity.dot(outward))
 	b.wall_damage = mini(cfg.cap,roundi(speed*cfg.damage_per_speed))
-	b.pending += b.wall_damage
+	b.pending += mining.defend(self,b,b.wall_damage,"wall")
 	b.shove_until = -1
 
 func incoming(b: Ball) -> int:
 	if b.executed and b.pending>0:
 		return b.hp+b.status.shield
-	var scale := (1-b.bonus("durability"))*b.status.protection()
+	var scale := b.status.protection()
 	return maxi(1,roundi(b.pending*scale)) if b.pending>0 and scale>0 else 0
 
 func heal(b: Ball,amount: float):
@@ -873,7 +896,7 @@ func settle_damage():
 		var poison := 0
 		if b.poisonDamage>0:
 			var available := maxi(0,b.hp+b.status.shield-int(rules.effects.poison.floorHp))
-			poison = mini(available,roundi(b.poisonDamage*b.status.protection()*(1-b.bonus("durability"))))
+			poison = mini(available,roundi(b.poisonDamage*b.status.protection()))
 		var drain := roundi(healing.get(b,0.0))
 		var total := incoming(b)+poison+maxi(0,-drain)
 		var absorbed := mini(total,b.status.shield)
@@ -891,6 +914,7 @@ func settle_damage():
 				b.bindTick = ticks
 				b.boundUntil = ticks+1+roundi(rules.enchanting_table.bindingSeconds/STEP)
 			if b.hp==0:
+				mining.onDeath(self,b)
 				b.death_tick = ticks
 				b.trace.clear()
 		if b.hp>0:
@@ -1165,7 +1189,7 @@ func bookHit(source: Ball,target: Ball,shot: Dictionary):
 func strikeLightning(victim: Ball,damage: int):
 	victim.lightning_tick = ticks
 	victim.lightning_pos = victim.pos
-	victim.pending += damage
+	victim.pending += mining.defend(self,victim,damage,"lightning")
 	ignite(victim,"lightning")
 
 func move_arrows():
