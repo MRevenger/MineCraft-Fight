@@ -61,7 +61,7 @@ static func applyDose(sim,b,dose: Dictionary,factor:=1.0,cloud:=false):
 		var amount := roundi(dose.amount*dose.get("potency",1.0)*(0.5 if cloud else factor))
 		if dose.negative:
 			if not b.status.blockAttack(amount):
-				b.pending += amount
+				b.pending += sim.mining.defend(sim,b,amount,"magic")
 		else:
 			sim.heal(b,amount)
 	elif factor>0 and dose.seconds>0:

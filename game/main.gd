@@ -13,6 +13,7 @@ const COLORS := ["红","蓝","绿","黄","紫"]
 var db := Library.new()
 var screen := ""
 var chosen := 0
+var portraitList := false
 var team := 0
 var from_teams := false
 var entries := []
@@ -34,6 +35,14 @@ var options_note
 var movie_folder := ""
 var movie_format := "mp4"
 var movie_fps := 30
+const RESOLUTIONS := {
+	Vector2i(1280,800):"16:10", Vector2i(1920,1200):"16:10",
+	Vector2i(1280,720):"16:9", Vector2i(1920,1080):"16:9", Vector2i(2560,1440):"16:9",
+	Vector2i(1024,768):"4:3", Vector2i(1440,1080):"4:3",
+	Vector2i(1080,1080):"1:1", Vector2i(1080,1350):"4:5", Vector2i(1080,1440):"3:4",
+	Vector2i(720,1280):"9:16", Vector2i(1080,1920):"9:16", Vector2i(1440,2560):"9:16"
+}
+var movieSize := Vector2i(1280,800)
 var volume := 100
 
 func videos_path():
@@ -51,6 +60,8 @@ func read_options():
 	movie_folder = options.get_value("video","folder",videos_path())
 	movie_format = options.get_value("video","format","mp4")
 	movie_fps = options.get_value("video","fps",30)
+	var savedSize = options.get_value("video","resolution",Vector2i(1280,800))
+	movieSize = savedSize if RESOLUTIONS.has(savedSize) else Vector2i(1280,800)
 	set_volume(volume)
 
 func settings():
@@ -87,11 +98,18 @@ func settings():
 		set_volume(v)
 		amount.text = str(int(v))+"%"
 	)
-	text(Rect2(214,355,810,46),"录像保存文件夹",21,SOFT,0)
-	var path = field(Rect2(214,410,675,51),"")
+	text(Rect2(214,337,166,48),"录像分辨率",20,SOFT,0)
+	var resolution = put(OptionButton.new(),Rect2(368,337,354,48))
+	resolution.name = "VideoResolution"
+	for dims in RESOLUTIONS:
+		var shape = "竖屏" if dims.x<dims.y else ("横屏" if dims.x>dims.y else "方形")
+		resolution.add_item("%s  %s    %d × %d" % [shape,RESOLUTIONS[dims],dims.x,dims.y])
+	resolution.select(RESOLUTIONS.keys().find(movieSize))
+	text(Rect2(214,402,810,46),"录像保存文件夹",21,SOFT,0)
+	var path = field(Rect2(214,452,675,51),"")
 	path.max_length = 0
 	path.text = movie_folder
-	button(Rect2(905,410,151,51),"浏览…",func():
+	button(Rect2(905,452,151,51),"浏览…",func():
 		var picker := FileDialog.new()
 		picker.access = FileDialog.ACCESS_FILESYSTEM
 		picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR
@@ -105,7 +123,7 @@ func settings():
 		picker.canceled.connect(picker.queue_free)
 		picker.popup_centered(Vector2i(900,590))
 	)
-	button(Rect2(214,486,211,48),"恢复默认目录",func(): path.text = videos_path(),null,18)
+	button(Rect2(214,523,211,48),"恢复默认目录",func(): path.text = videos_path(),null,18)
 	options_note = text(Rect2(190,565,900,54),"",19,GOLD)
 	button(Rect2(300,691,332,56),"保存设置",func():
 		var folder = path.text.strip_edges().replace("\\","/")
@@ -116,6 +134,7 @@ func settings():
 		options.set_value("game","volume",int(slider.value))
 		options.set_value("video","folder",folder)
 		options.set_value("video","fps",RATES[fps.selected])
+		options.set_value("video","resolution",RESOLUTIONS.keys()[resolution.selected])
 		options.set_value("video","format",FORMATS[format_box.selected])
 		if options.save(preferences_path)==OK:
 			back.call()
@@ -225,7 +244,17 @@ func maps():
 	scroll.add_child(list)
 	entries.clear()
 	controls.clear()
-	for i in db.maps.size():
+	# Keep saved indices stable for edit/delete while prioritizing tall maps.
+	var order := range(db.maps.size())
+	var portrait := movieSize.y>movieSize.x
+	if portrait:
+		var tall := order.filter(func(i): return db.maps[i].height>db.maps[i].width and not db.maps[i].circle)
+		order = tall + order.filter(func(i): return not tall.has(i))
+	if portrait!=portraitList and not order.is_empty():
+		chosen = order[0]
+	portraitList = portrait
+	entries.resize(order.size())
+	for i in order:
 		var m = db.maps[i]
 		var row = Button.new()
 		row.custom_minimum_size = Vector2(860,108)
@@ -235,7 +264,7 @@ func maps():
 		preview.data = m
 		text(Rect2(192,10,635,44),m.name,24,Color.WHITE,0,row)
 		text(Rect2(192,55,638,40),Terrain.description(m)+"      障碍 %d" % m.walls.size(),18,SOFT,0,row)
-		entries.append(row)
+		entries[i] = row
 		row.pressed.connect(Sfx.click)
 		row.pressed.connect(select_map.bind(i))
 		row.gui_input.connect(func(e):
@@ -252,7 +281,7 @@ func maps():
 	var filter = func(value):
 		search = value
 		var first := -1
-		for i in entries.size():
+		for i in order:
 			var m = db.maps[i]
 			entries[i].visible = value.strip_edges().is_empty() or (m.name+" "+m.theme+" "+Terrain.environment(m)).to_lower().contains(value.strip_edges().to_lower())
 			if entries[i].visible and first<0:
@@ -264,7 +293,7 @@ func maps():
 	query.text_changed.connect(filter)
 	filter.call(search)
 	if chosen>=0:
-		scroll.set_deferred("scroll_vertical",maxi(0,chosen*112-224))
+		scroll.set_deferred("scroll_vertical",maxi(0,order.find(chosen)*112-224))
 
 func select_map(index):
 	chosen = index
@@ -311,6 +340,8 @@ func damage_label(p) -> String:
 	return str(int(p.damage))
 
 func icon_for(p):
+	if p.get("kind","")=="pickaxe":
+		return preload("res://art/mining/stone-pickaxe.png")
 	if p.get("kind","")=="enchanting_table":
 		return preload("res://art/mc/enchanting-table.png")
 	if p.get("kind","test")=="minecart":
@@ -339,9 +370,10 @@ func presets(index=-1,via_setup=false,template=0):
 	if index<0 and not db.presets.is_empty():
 		index = 0
 	var is_new = index>=db.presets.size() or index<0
-	var model = [Library.TEST,Library.AXE,Library.SWORD,Library.BOW,Library.TRIDENT,Library.CART,Library.BREWER,Library.TABLE][int(template)].duplicate() if is_new else db.presets[index]
+	var model = [Library.TEST,Library.AXE,Library.SWORD,Library.BOW,Library.TRIDENT,Library.CART,Library.BREWER,Library.TABLE,Library.PICK][int(template)].duplicate() if is_new else db.presets[index]
 	if is_new and int(template)==0:
 		model.cd = Simulation.rules.test.timeout_seconds
+	var pick = model.get("kind","")=="pickaxe"
 	var table = model.get("kind","")=="enchanting_table"
 	var brewer = model.get("kind","")=="brewing_stand"
 	var cart = model.get("kind","test")=="minecart"
@@ -387,13 +419,16 @@ func presets(index=-1,via_setup=false,template=0):
 		kind.add_item("矿车")
 		kind.add_item("酿造台")
 		kind.add_item("附魔台")
+		kind.add_item("矿镐")
 		kind.select(int(template))
 		kind.item_selected.connect(func(i): presets(db.presets.size(),from_teams,i))
 	else:
-		text(Rect2(714,140,244,52),"附魔台" if table else "酿造台" if brewer else "矿车" if cart else "三叉戟" if trident else "弓" if bow else ("铁剑" if sword else ("钻石斧" if axe else "盔甲架")),26,Color.WHITE,0)
+		text(Rect2(714,140,244,52),"矿镐" if pick else "附魔台" if table else "酿造台" if brewer else "矿车" if cart else "三叉戟" if trident else "弓" if bow else ("铁剑" if sword else ("钻石斧" if axe else "盔甲架")),26,Color.WHITE,0)
 	var roleId = model.get("kind","test")
 	var stats = Simulation.unitStats(model)
-	if table:
+	if pick:
+		text(Rect2(714,195,490,40),"单体攻击    石镐挖掘 %.2f 秒    锻造 %.2f 秒" % [stats.mineSeconds,stats.forgeSeconds],18,GOLD,0)
+	elif table:
 		text(Rect2(714,195,490,40),"投书间隔 %.2f 秒    友方强化    敌方逆附魔或诅咒" % stats.bookSeconds,18,GOLD,0)
 	elif brewer:
 		text(Rect2(714,195,490,40),"每轮 3 瓶    用药间隔 %.2f 秒    索敌 %d" % [stats.gapSeconds,stats.tracking],18,GOLD,0)
@@ -411,7 +446,7 @@ func presets(index=-1,via_setup=false,template=0):
 	var firstBasic = page.get_child_count()
 	for i in 5:
 		var y = 246+i*68
-		text(Rect2(610,y,205,48),["预设名称","生命值","书本伤害" if table else "酿造时间（秒）" if brewer else "移速增加（%）" if cart else "伤害","酿造间隔（秒）" if brewer else "撞击条件" if cart else "蓄力间隔（秒）" if trident else "攻击间隔（秒）" if axe or sword or bow or trident else "技能 CD（秒）","初始速度（码/秒）" if cart else "速度（像素/秒）"][i],21,SOFT,0)
+		text(Rect2(610,y,205,48),["预设名称","生命值","书本伤害" if table else "酿造时间（秒）" if brewer else "移速增加（%）" if cart else "伤害","酿造间隔（秒）" if brewer else "撞击条件" if cart else "蓄力间隔（秒）" if trident else "攻击间隔（秒）" if pick or axe or sword or bow or trident else "技能 CD（秒）","初始速度（码/秒）" if cart else "速度（像素/秒）"][i],21,SOFT,0)
 		var spec = [["name"],["hp",1,9999,1],["damage",0,9999,1],["cd",0.01,999,0.01],["speed",0,9999 if cart else 800,1]][i]
 		var r = Rect2(826,y,306,49)
 		if brewer and i==2:
@@ -684,7 +719,7 @@ func picker():
 		var term = q.strip_edges().to_lower()
 		for p in db.presets:
 			var kind = p.get("kind","test")
-			var role = {"test":"盔甲架","diamond_axe":"钻石斧","iron_sword":"铁剑","bow":"弓","trident":"三叉戟","minecart":"矿车","brewing_stand":"酿造台","enchanting_table":"附魔台"}[kind]
+			var role = {"test":"盔甲架","diamond_axe":"钻石斧","iron_sword":"铁剑","bow":"弓","trident":"三叉戟","minecart":"矿车","brewing_stand":"酿造台","enchanting_table":"附魔台","pickaxe":"矿镐"}[kind]
 			if term!="" and not (role+kind+p.name).to_lower().contains(term):
 				continue
 			var display = role if p.name==role else p.name+" · "+role
@@ -719,7 +754,20 @@ func fight():
 	back = battle_menu
 	clear()
 	arena.recording.fps = movie_fps
-	page.add_child(arena)
+	# Render at the export size. Only the preview is scaled to the menu canvas.
+	var preview := SubViewportContainer.new()
+	var surface := SubViewport.new()
+	surface.size = movieSize
+	surface.disable_3d = true
+	surface.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
+	preview.add_child(surface)
+	page.add_child(preview)
+	var scaleFactor := minf(1280.0/movieSize.x,800.0/movieSize.y)
+	preview.scale = Vector2.ONE*scaleFactor
+	preview.position = (Vector2(1280,800)-Vector2(movieSize)*scaleFactor)*0.5
+	preview.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	arena.setFrameSize(movieSize)
+	surface.add_child(arena)
 	arena.battle_over.connect(finish_battle)
 
 func finish_battle(winner: int):
@@ -746,7 +794,7 @@ func battle_menu(ended:=false,winner:=-1):
 		var rec = arena.recording
 		rec.stop()
 		var info = text(Rect2(90,612,1100,47),rec.reason,17,GOLD,1,shade)
-		var export_button = button(Rect2(369,540,542,62),"保存录像  ·  "+movie_format.to_upper(),func(): choose_movie(shade,info),shade,23)
+		var export_button = button(Rect2(369,540,542,62),"保存录像  ·  %s  ·  %d × %d" % [movie_format.to_upper(),movieSize.x,movieSize.y],func(): choose_movie(shade,info),shade,23)
 		export_button.disabled = rec.frames==0 or rec.reason!=""
 	else:
 		arena.recording.pause(true)

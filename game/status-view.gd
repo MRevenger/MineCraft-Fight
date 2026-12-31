@@ -76,7 +76,7 @@ static func bar(view,b,left: float,top: float):
 	for id in b.status.active:
 		var entry: Dictionary = b.status.active[id]
 		var leftSeconds := maxi(0,ceili((entry.end-view.sim.ticks)*view.sim.STEP))
-		var p := Vector2(clampf(left,3,1070)+(i%4)*51,y-21*(1+floori(i/4.0)))
+		var p := Vector2(clampf(left,3,view.frameSize.x-210)+(i%4)*51,y-21*(1+floori(i/4.0)))
 		var tint := Color(COLORS[id])
 		view.draw_rect(Rect2(p,Vector2(49,19)),Color("0b0c16e6"))
 		view.draw_rect(Rect2(p,Vector2(2,19)),tint)

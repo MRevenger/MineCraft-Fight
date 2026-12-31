@@ -126,7 +126,7 @@ func hit(sim,b,cell: Vector2i,normal: Vector2):
 			for target in sim.balls:
 				if target.hp<=0 or (target!=b and target.pos.distance_to(center)>cfg.radius+target.radius):
 					continue
-				target.pending += int(cfg.damage)
+				target.pending += sim.mining.defend(sim,target,int(cfg.damage),"blast")
 				var dir := center.direction_to(target.pos)
 				impulse(target,(normal if target==b or dir.is_zero_approx() else dir)*cfg.push)
 	emitFx(sim,id,cell,normal,cfg.get("radius",0.0))

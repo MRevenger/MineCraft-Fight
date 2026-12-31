@@ -3,7 +3,6 @@ extends Node
 # Only the game's viewport and Master bus are sampled. Nothing is read from
 # the desktop or microphone. MJPEG lets the user decide whether to encode.
 var fps := 30
-const SIZE := Vector2i(1280,800)
 var frames := 0
 var clock := 0.0
 var reason := ""
@@ -103,12 +102,6 @@ func record_frame():
 	var image := get_viewport().get_texture().get_image()
 	if image==null:
 		return
-	var w := image.get_width()
-	var h := image.get_height()
-	if image.get_size()!=SIZE:
-		var dims := Vector2i(SIZE*minf(float(w)/SIZE.x,float(h)/SIZE.y))
-		image = image.get_region(Rect2i((image.get_size()-dims)/2,dims))
-		image.resize(SIZE.x,SIZE.y,Image.INTERPOLATE_BILINEAR)
 	var data := image.save_jpg_to_buffer(0.89)
 	for i in due:
 		video.store_buffer(data)

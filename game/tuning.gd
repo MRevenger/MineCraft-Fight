@@ -7,6 +7,10 @@ const EXTRA := {
 		["range","攻击范围",1,3000,1],["tracking","索敌范围",1,3000,1],
 		["charge_seconds","暴击蓄力（秒）",0,999,0.05],["critical_multiplier","暴击倍率",1,100,0.05]
 	],
+	"pickaxe": [
+		["range","攻击范围",1,3000,1],["tracking","索敌范围",1,3000,1],
+		["mineSeconds","石镐挖掘（秒）",0.05,999,0.05],["forgeSeconds","锻造时间（秒）",0.05,999,0.05]
+	],
 	"iron_sword": [
 		["range","攻击范围",1,3000,1],["tracking","索敌范围",1,3000,1],
 		["arc_degrees","横扫角度（°）",1,360,1],["attacks_per_enchant","附魔所需攻击次数",1,999,1]
@@ -47,7 +51,7 @@ static func validate(kind: String,stats: Dictionary,speed: float,cd: float) -> S
 			return "正撞偏转不能超过擦碰偏转"
 	if kind=="bow" and cd<stats.min_interval:
 		return "射击间隔小于最短间隔"
-	if kind in ["diamond_axe","iron_sword"] and stats.range>stats.tracking:
+	if kind in ["diamond_axe","iron_sword","pickaxe"] and stats.range>stats.tracking:
 		return "攻击范围超过索敌范围"
 	return ""
 
@@ -102,6 +106,9 @@ static func loadPresets(path: String,db) -> void:
 	if data.get("presetVersion",0)<12:
 		db.addDefault(db.TABLE)
 		ids["enchanting_table"] = true
+	if data.get("presetVersion",0)<14:
+		db.addDefault(db.PICK)
+		ids["pickaxe"] = true
 	for group in db.teams:
 		for id in group.keys():
 			if not ids.has(id):
@@ -117,7 +124,7 @@ static func savePresets(path: String,presets: Array,rules: Dictionary) -> bool:
 			return false
 		migrateFire(existing)
 		data.merge(existing,true)
-	data.presetVersion = 12
+	data.presetVersion = 14
 	data.presets = presets
 	var temp := path+".tmp"
 	var f := FileAccess.open(temp,FileAccess.WRITE)

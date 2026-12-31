@@ -50,7 +50,8 @@ func advanceBurn(sim,b,burn: Dictionary):
 	if burn.sources.is_empty():
 		remove("burning")
 	elif hits>0 and not active.has("fire_resistance"):
-		b.pending += mini(2,hits)*int(cfg.burning.amount)*(2 if sim.environment=="下界" else 1)
+		for hit in mini(2,hits):
+			b.pending += sim.mining.defend(sim,b,int(cfg.burning.amount)*(2 if sim.environment=="下界" else 1),"fire")
 
 func apply(id: String,rank: int,frames: int,tick: int,skipLast:=false,potency:=1.0,burnSource:="normal"):
 	if not cfg.has(id) or rank<1 or frames<=0:
@@ -126,9 +127,9 @@ func advance(sim,b):
 			"regeneration":
 				sim.heal(b,amount)
 			"poison":
-				b.poisonDamage += roundi(amount*sim.poison_multiplier)
+				b.poisonDamage += sim.mining.defend(sim,b,roundi(amount*sim.poison_multiplier),"poison")
 			"wither":
-				b.pending += amount
+				b.pending += sim.mining.defend(sim,b,amount,"wither")
 
 func outputScale() -> float:
 	var bonus := float(cfg.strength.get("ratioPerLevel",0.3))*magnitude("strength")

@@ -1,4 +1,40 @@
 {
+  "pickaxe": {
+    "radius": 22,
+    "range": 200,
+    "tracking": 400,
+    "swing_degrees": 75,
+    "mineSeconds": 5,
+    "forgeSeconds": 3,
+    "oreWeights": {
+      "iron": 40,
+      "golden": 30,
+      "diamond": 20,
+      "netherite": 10
+    },
+    "enchants": {
+      "durability": {
+        "max": 4,
+        "weight": 30,
+        "bonus": 0.2
+      },
+      "mending": {
+        "max": 5,
+        "weight": 12,
+        "bonus": 0.1
+      },
+      "efficiency": {
+        "max": 5,
+        "weight": 12,
+        "bonus": 1
+      },
+      "oreFortune": {
+        "max": 3,
+        "weight": 8,
+        "bonus": 1
+      }
+    }
+  },
   "enchanting_table": {
     "radius": 24,
     "bookSeconds": 3,

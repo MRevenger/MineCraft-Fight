@@ -34,8 +34,9 @@ const SWEEP = [preload("res://art/fx/sweep_0.png"),
 	preload("res://art/fx/sweep_6.png"),
 	preload("res://art/fx/sweep_7.png")]
 const BrewView = preload("res://game/brew-view.gd")
+const MiningView = preload("res://game/mining-view.gd")
 const EnchantView = preload("res://game/enchant-view.gd")
-const ENCHANT_NAMES = {"binding":"绑定诅咒","vanishing":"消失诅咒","purification":"提纯","lasting":"持久","fortune":"大运","channeling":"引雷","riptide":"激流","loyalty":"忠诚","impaling":"穿刺","sharpness":"锋利","durability":"耐久","sweeping":"横扫之刃","fire":"火焰附加","knockback":"击退","looting":"抢夺","mending":"经验修补","power":"力量","punch":"冲击","flame":"火矢","infinity":"无限","efficiency":"效率"}
+const ENCHANT_NAMES = {"binding":"绑定诅咒","vanishing":"消失诅咒","purification":"提纯","lasting":"持久","oreFortune":"时运","fortune":"大运","channeling":"引雷","riptide":"激流","loyalty":"忠诚","impaling":"穿刺","sharpness":"锋利","durability":"耐久","sweeping":"横扫之刃","fire":"火焰附加","knockback":"击退","looting":"抢夺","mending":"经验修补","power":"力量","punch":"冲击","flame":"火矢","infinity":"无限","efficiency":"效率"}
 var fire_audio := AudioStreamPlayer.new()
 const SPARK = preload("res://art/fx/critical_hit.png")
 var blockEffects := preload("res://game/block-effects.gd").new()
@@ -63,10 +64,20 @@ var hearts: Array
 var heart_outline: Texture2D
 var health_rows: Array[Rect2] = []
 var backdrop := Node2D.new()
+var outerTile: ImageTexture
 var camera_center := Vector2(640,400)
 var camera_zoom := 1.0
 var fit_zoom := 1.0
 const VIEW := Vector2(1280,800)
+var frameSize := VIEW
+var renderSize := VIEW
+var frameTransform := Transform2D.IDENTITY
+
+func setFrameSize(pixels: Vector2i):
+	renderSize = Vector2(pixels)
+	var ratio := minf(renderSize.x,renderSize.y)/800.0
+	frameSize = renderSize/ratio
+	frameTransform = Transform2D(0,Vector2.ONE*ratio,0,Vector2.ZERO)
 
 func _ready() -> void:
 	fire_audio.stream = preload("res://art/fx/fire.ogg")
@@ -81,6 +92,7 @@ func _ready() -> void:
 	room = StoneRoom.build(sim.FIELD)
 	# Keep the hundreds of static tiles off the per-frame drawing path.
 	backdrop.show_behind_parent = true
+	backdrop.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	backdrop.draw.connect(draw_background)
 	add_child(backdrop)
 	fit_camera()
@@ -112,6 +124,7 @@ func advance():
 	if sim.finished:
 		return
 	sim.step()
+	MiningView.audio(self)
 	for cue in sim.brewing.events:
 		Sfx.play(self,BrewView.AUDIO[cue],-10)
 	blockEffects.advance(self)
@@ -142,6 +155,8 @@ func advance():
 				Sfx.play(self,preload("res://art/fx/return1.ogg"),-6)
 		elif b.bow and b.last_attack==sim.ticks:
 			fired = true
+		elif not b.mine.is_empty() and b.last_attack==sim.ticks:
+			Sfx.play(self,MiningView.SOUNDS.attack,-8)
 		elif b.sword and b.last_attack==sim.ticks:
 			slash = true
 		elif b.table and b.last_attack==sim.ticks:
@@ -195,16 +210,16 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouse:
 		var frame := hud_transform()
 		var at: Vector2 = frame.affine_inverse()*event.position
-		if not Rect2(Vector2.ZERO,VIEW).has_point(at):
+		if not Rect2(Vector2.ZERO,frameSize).has_point(at):
 			return
 		if event is InputEventMouseButton and event.pressed:
 			if event.button_index==MOUSE_BUTTON_MIDDLE:
 				fit_camera()
 			elif event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-				var anchor := (at-VIEW/2)/camera_zoom
+				var anchor := (at-frameSize/2)/camera_zoom
 				var factor := pow(1.15,event.factor if event.factor>0 else 1.0)
 				camera_zoom = clampf(camera_zoom*(factor if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.0/factor),fit_zoom*0.45,fit_zoom*4)
-				camera_center += anchor-(at-VIEW/2)/camera_zoom
+				camera_center += anchor-(at-frameSize/2)/camera_zoom
 				update_camera()
 		elif event is InputEventMouseMotion and event.button_mask & (MOUSE_BUTTON_MASK_LEFT|MOUSE_BUTTON_MASK_MIDDLE):
 			camera_center -= event.relative/(frame.x.length()*camera_zoom)
@@ -223,7 +238,15 @@ func _input(event: InputEvent) -> void:
 	queue_redraw()
 
 func draw_background():
-	backdrop.draw_texture_rect(room, Rect2(0,0,1280,800), false)
+	if sim.layout.is_empty() or frameSize.is_equal_approx(VIEW):
+		backdrop.draw_texture_rect(room,Rect2(Vector2.ZERO,VIEW),false)
+	else:
+		# Atlas regions cannot repeat independently of the rest of the atlas.
+		if outerTile==null:
+			outerTile = ImageTexture.create_from_image(Board.tile(Simulation.Terrain.THEMES[sim.layout.theme][3]).get_image())
+		backdrop.draw_set_transform(sim.STAGE.position,0,sim.CELL/outerTile.get_size())
+		backdrop.draw_texture_rect(outerTile,Rect2(-4096,-4096,8192,8192),true,Color(0.22,0.22,0.22))
+		backdrop.draw_set_transform(Vector2.ZERO)
 	if not sim.layout.is_empty():
 		Board.paint(backdrop,sim.layout,sim.STAGE,sim.blocks.pistons)
 
@@ -239,6 +262,7 @@ func _draw() -> void:
 		draw_string_outline(font,mark,"@MRevenger",HORIZONTAL_ALIGNMENT_CENTER,220,19,4,Color(0,0,0,0.45))
 		draw_string(font,mark,"@MRevenger",HORIZONTAL_ALIGNMENT_CENTER,220,19,Color(1,1,1,0.62))
 	BrewView.pools(self)
+	MiningView.world(self)
 	for b in sim.balls:
 		if b.hp==0 and sim.ticks-b.death_tick>=Simulation.FALL_TICKS:
 			continue
@@ -252,14 +276,14 @@ func _draw() -> void:
 		var size := Vector2.ONE * b.radius * 2
 		if b.trident or b.sword:
 			size /= sqrt(2.0)
-		elif b.axe:
+		elif b.axe or not b.mine.is_empty():
 			size /= 1.15244
 		elif b.bow:
 			size /= 1.33 if b.drawing else 1.25
 		elif b.stand:
 			size /= 1.11803
 		if b.hp==0:
-			var icon = EnchantView.TABLE if b.table else BrewView.STAND if not b.brew.is_empty() else Effects.CART if b.cart else TRIDENT if b.trident else BOW if b.bow else (SWORD if b.sword else (AXE if b.axe else TEST))
+			var icon = MiningView.toolTexture(b.mine) if not b.mine.is_empty() else EnchantView.TABLE if b.table else BrewView.STAND if not b.brew.is_empty() else Effects.CART if b.cart else TRIDENT if b.trident else BOW if b.bow else (SWORD if b.sword else (AXE if b.axe else TEST))
 			Death.paint(self,get_arena_transform(),icon,b,sim.ticks-b.death_tick)
 		else:
 			var opacity: float = Simulation.rules.effects.invisibility.opacity if b.status.level("invisibility") else 1.0
@@ -280,13 +304,16 @@ func _draw() -> void:
 				draw_set_transform_matrix(get_arena_transform()*Transform2D(b.facing+3*PI/4,p))
 				draw_texture_rect(texture,Rect2(-size/2,size),false,Color(1,1,1,opacity) if sim.ticks-b.hit_tick>=15 else tint)
 				draw_set_transform_matrix(get_arena_transform())
-			elif b.axe or b.sword:
+			elif b.axe or b.sword or not b.mine.is_empty():
 				var age := sim.ticks-b.last_attack
 				var swing := 0.0
-				if b.last_attack>=0 and age<20:
-					swing = deg_to_rad(b.stats.swing_degrees)*minf(age/8.0,(20-age)/12.0)
+				var swingTicks := 28 if not b.mine.is_empty() else 20
+				if b.last_attack>=0 and age<swingTicks:
+					swing = deg_to_rad(b.stats.swing_degrees)*minf(age/8.0,float(swingTicks-age)/(swingTicks-8))
+				elif not b.mine.is_empty() and sim.ticks-b.mine.swing<26:
+					swing = 0.42*sin(PI*(sim.ticks-b.mine.swing)/26.0)
 				draw_set_transform_matrix(get_arena_transform()*Transform2D(b.facing+PI/4+swing,p))
-				draw_texture_rect(SWORD if b.sword else AXE,Rect2(-size/2,size),false,Color(1,1,1,opacity) if sim.ticks-b.hit_tick>=15 else tint)
+				draw_texture_rect(MiningView.toolTexture(b.mine) if not b.mine.is_empty() else SWORD if b.sword else AXE,Rect2(-size/2,size),false,Color(1,1,1,opacity) if sim.ticks-b.hit_tick>=15 else tint)
 				draw_set_transform_matrix(get_arena_transform())
 			else:
 				draw_texture_rect(TEST, Rect2(p-size/2,size), false, tint)
@@ -314,7 +341,7 @@ func _draw() -> void:
 	for b in sim.balls:
 		if sim.ticks-b.lightning_tick<28:
 			draw_lightning(b)
-		if (b.sword or b.axe) and b.last_attack>=0 and sim.ticks-b.last_attack<36:
+		if (b.sword or b.axe or not b.mine.is_empty()) and b.last_attack>=0 and sim.ticks-b.last_attack<36:
 			if b.sword:
 				var frame := floori((sim.ticks-b.last_attack)*8/36.0)
 				var size := b.swing_range*1.12
@@ -333,8 +360,8 @@ func _draw() -> void:
 		if visible_unit(sim.balls[i]):
 			draw_status(sim.balls[i], i)
 	if Time.get_ticks_msec()<rate_until:
-		draw_rect(Rect2(585,19,110,38),DARK)
-		label(609,45,"× "+str(rate/4.0),MINT,21)
+		draw_rect(Rect2(frameSize.x/2-55,19,110,38),DARK)
+		label(frameSize.x/2-31,45,"× "+str(rate/4.0),MINT,21)
 
 func draw_effects(b: Simulation.Ball):
 	var p := b.pos
@@ -443,11 +470,17 @@ func fit_camera():
 	var bounds := Rect2(Vector2.ZERO,VIEW)
 	if not sim.layout.is_empty():
 		var grid := Simulation.Terrain.bounds(sim.layout)
-		bounds = Rect2(sim.STAGE.position+grid.position*sim.CELL,grid.size*sim.CELL).grow(60)
-		if grid.size==Simulation.Terrain.SIZE:
+		bounds = Rect2(sim.STAGE.position+grid.position*sim.CELL,grid.size*sim.CELL)
+		if frameSize.y>frameSize.x:
+			# Fit the single tile rim, keeping extra space only below the watermark.
+			var margin := sim.CELL.x+5.0
+			bounds = bounds.grow_individual(margin,margin,margin,64.0)
+		elif grid.size==Simulation.Terrain.SIZE:
 			bounds = Rect2(Vector2.ZERO,VIEW)
+		else:
+			bounds = bounds.grow(60)
 	camera_center = bounds.get_center()
-	fit_zoom = minf(VIEW.x/bounds.size.x,VIEW.y/bounds.size.y)
+	fit_zoom = minf(frameSize.x/bounds.size.x,frameSize.y/bounds.size.y)
 	camera_zoom = fit_zoom
 	update_camera()
 
@@ -457,16 +490,16 @@ func update_camera():
 	queue_redraw()
 
 func screen_point(p: Vector2) -> Vector2:
-	return (p-camera_center)*camera_zoom+VIEW/2
+	return (p-camera_center)*camera_zoom+frameSize/2
 
 func visible_unit(b: Simulation.Ball) -> bool:
-	return Rect2(Vector2.ZERO,VIEW).grow(b.radius*camera_zoom).has_point(screen_point(b.pos))
+	return Rect2(Vector2.ZERO,frameSize).grow(b.radius*camera_zoom).has_point(screen_point(b.pos))
 
 func get_arena_transform() -> Transform2D:
 	return hud_transform()*Transform2D(0,Vector2.ONE*camera_zoom,0,screen_point(Vector2.ZERO))
 
 func hud_transform() -> Transform2D:
-	return Transform2D.IDENTITY
+	return frameTransform
 
 func draw_bar(start: Vector2, fraction: float, tint: Color):
 	var amount := clampf(fraction,0,1)*16
@@ -489,14 +522,14 @@ func draw_skills(b: Simulation.Ball):
 		draw_bar(anchor,b.cooldown_progress(sim.ticks),Color("89dcff"))
 		if b.brew.work>0:
 			draw_bar(anchor+Vector2(0,13),1.0-float(b.brew.work)/b.brew.total,Color("ed99ff"))
-	if not (b.axe or b.sword or b.bow or b.trident):
+	if not (b.axe or b.sword or b.bow or b.trident or not b.mine.is_empty()):
 		if not b.enchants.is_empty():
 			draw_enchants(b,screen_point(b.pos).round(),b.radius*camera_zoom)
 		return
 	var p := screen_point(b.pos).round()
 	var radius := b.radius*camera_zoom
 	var elapsed := (sim.ticks-maxi(0,b.last_attack))*Simulation.STEP
-	var start := Vector2(clampf(p.x-32,2,1214),minf(771,p.y+radius+8))
+	var start := Vector2(clampf(p.x-32,2,frameSize.x-66),minf(frameSize.y-29,p.y+radius+8))
 	draw_bar(start,b.cooldown_progress(sim.ticks),MINT if b.charging else Color.WHITE)
 	if b.axe and sim.crit_ready(b):
 		var plus := Rect2(start+Vector2(26,14),Vector2(12,12))
@@ -510,19 +543,28 @@ func draw_enchants(b: Simulation.Ball,p: Vector2,radius: float):
 	if b.enchants.is_empty():
 		return
 	var height := 42+22*b.enchants.size()
-	var right := p.x<180 or (p.x<1100 and cos(b.facing)<0)
+	var right := p.x<180 or (p.x<frameSize.x-180 and cos(b.facing)<0)
+	var equipment := not b.mine.is_empty() or not b.gear.is_empty()
+	if equipment:
+		right = p.x-radius>=133
 	var gap := maxf(radius+14,38)
-	var origin := Vector2(clampf(p.x+gap if right else p.x-gap-134,2,1144),clampf(p.y-22,3,797-height))
-	if b.cart:
+	var origin := Vector2(clampf(p.x+gap if right else p.x-gap-134,2,frameSize.x-136),clampf(p.y-22,3,frameSize.y-3-height))
+	if equipment and (p.x-radius<150 or p.x+radius+150>frameSize.x):
+		var y := p.y+radius+40
+		var stockHeight := MiningView.STOCK_HEIGHT if not b.mine.is_empty() else 0
+		if stockHeight>0 and p.y-radius<45+stockHeight+StatusView.height(b):
+			y += 18+16+stockHeight+StatusView.height(b)
+		origin = Vector2(clampf(p.x-67,3,frameSize.x-137),y if y+height<frameSize.y-3 else maxf(3,p.y-radius-65-height-StatusView.height(b)-stockHeight))
+	elif b.cart:
 		var bottom := p.y+radius+18
-		origin = Vector2(clampf(p.x-67,3,1143),bottom if bottom+height<=797 else maxf(3,p.y-radius-height-47))
+		origin = Vector2(clampf(p.x-67,3,frameSize.x-137),bottom if bottom+height<=frameSize.y-3 else maxf(3,p.y-radius-height-47))
 	elif b.trident and not b.dash_trail.is_empty():
 		var below := p.y+radius+30
-		origin.y = below if below+height<797 else maxf(3,p.y-radius-height-44)
+		origin.y = below if below+height<frameSize.y-3 else maxf(3,p.y-radius-height-44)
 	var box := Rect2(origin,Vector2(134,height))
 	draw_rect(box,Color("100317ed"))
 	draw_rect(box.grow(-2),Color("4b178b"),false,2)
-	label(origin.x+10,origin.y+22,"附魔台" if b.table else "酿造台" if not b.brew.is_empty() else "矿车" if b.cart else "三叉戟" if b.trident else "铁剑" if b.sword else ("钻石斧" if b.axe else ("弓" if b.bow else "盔甲架")),WHITE,17)
+	label(origin.x+10,origin.y+22,"矿镐" if not b.mine.is_empty() else "附魔台" if b.table else "酿造台" if not b.brew.is_empty() else "矿车" if b.cart else "三叉戟" if b.trident else "铁剑" if b.sword else ("钻石斧" if b.axe else ("弓" if b.bow else "盔甲架")),WHITE,17)
 	draw_line(origin+Vector2(9,30),origin+Vector2(125,30),Color("44354e"))
 	var y := origin.y+51
 	for key in b.enchants:
@@ -548,26 +590,36 @@ func draw_status(b: Simulation.Ball, i: int) -> void:
 	var value := str(b.hp)
 	var prefix := ceilf(font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x)+7
 	var width := slots*stride+prefix
-	var left := clampf(p.x-slots*stride*0.5-prefix,6,1274-width)
-	var top := p.y-b.radius*camera_zoom-stride-7
-	var extra := StatusView.height(b)
-	var row := Rect2(left,top-extra,maxf(width,242 if extra else 0),stride+extra)
+	var left := clampf(p.x-slots*stride*0.5-prefix,6,frameSize.x-6-width)
+	var stockHeight := MiningView.STOCK_HEIGHT if not b.mine.is_empty() else 0
+	var top := p.y-b.radius*camera_zoom-stride-7-stockHeight
+	var equipped := not b.mine.is_empty() or not b.gear.is_empty()
+	var extra := StatusView.height(b)+(18 if equipped else 0)
+	var below := stockHeight>0 and top-extra<4
+	if below:
+		top = p.y+b.radius*camera_zoom+30+extra
+	var row := Rect2(left,top-extra,maxf(width,242 if extra else 0),stride+extra+stockHeight)
 	for attempt in 4:
 		var blocked := false
 		for other in health_rows:
 			if row.intersects(other):
-				row.position.y = other.position.y-row.size.y-2
+				row.position.y = other.end.y+2 if below else other.position.y-row.size.y-2
 				blocked = true
 				break
 		if not blocked:
 			break
-	top = clampf(row.position.y+extra,4+extra,780)
+	top = clampf(row.position.y+extra,4+extra,frameSize.y-20-stockHeight)
 	row.position.y = top-extra
 	health_rows.append(row)
 	draw_string_outline(font,Vector2(left,top+15),value,HORIZONTAL_ALIGNMENT_LEFT,-1,17,4,Color.BLACK)
 	label(left,top+15,value,WHITE,17)
 	left += prefix
-	StatusView.bar(self,b,left,top)
+	if equipped:
+		MiningView.bar(self,b,left,top)
+		MiningView.gear(self,b,p,b.radius*camera_zoom,top+stockHeight)
+	if stockHeight:
+		MiningView.stock(self,b,left,top+stride)
+	StatusView.bar(self,b,left,top-18 if equipped else top)
 	var variant = StatusView.BLACK if b.status.level("wither") else (StatusView.GREEN if b.status.level("poison") else null)
 	for j in slots:
 		var level := clampi(points-j*2,0,2)

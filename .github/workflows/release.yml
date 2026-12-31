@@ -39,4 +39,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "小球大战 $GITHUB_REF_NAME" --notes "新增酿造台、十种药水和角色状态系统。地图编辑器新增交互层、八种功能方块和可放置光源。正式版沿用原存档，建议升级前备份存档和 config.json。Windows x64 请下载 MineCraft-Fight.exe 直接启动。录像导出需要 FFmpeg，详见 README。素材致谢 InventivetalentDev/minecraft-assets 与 Owen1212055/mc-assets。" build/MineCraft-Fight.exe build/SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "小球大战 $GITHUB_REF_NAME" --notes-file - build/MineCraft-Fight.exe build/SHA256SUMS.txt <<'NOTES'
+          ## 新角色与战斗
+          - 矿镐可自动采矿、升级工具、锻造护甲并向队友分享装备。时运提高多件掉落概率，矿物最高比当前镐头高一级。
+          - 附魔台可投掷书与笔，强化友方或向敌方施加逆附魔与诅咒。
+          - 角色耐久附魔提高生命上限。装备耐久附魔降低护甲磨损概率。
+
+          ## 录像与地图
+          - 支持 13 种录像分辨率，覆盖横屏、方形与竖屏。对战窗口等比预览，镜头适配地图边界。
+          - 竖屏可选星棱回廊与暖灯矿井，推荐 1080×1920。
+
+          ## 下载与升级
+          Windows x64 请下载 **MineCraft-Fight.exe** 直接运行。SHA256SUMS.txt 用于校验下载文件。沿用正式版存档，建议升级前备份存档和 config.json。录像导出需要 FFmpeg，详见 README。
+
+          素材致谢 [InventivetalentDev/minecraft-assets](https://github.com/InventivetalentDev/minecraft-assets) 与 [Owen1212055/mc-assets](https://github.com/Owen1212055/mc-assets)。
+          NOTES
