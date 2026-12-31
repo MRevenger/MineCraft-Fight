@@ -3,7 +3,7 @@
     "radius": 22,
     "range": 200,
     "tracking": 400,
-    "swing_degrees": 45,
+    "swing_degrees": 75,
     "mineSeconds": 5,
     "forgeSeconds": 3,
     "oreWeights": {

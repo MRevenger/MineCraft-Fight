@@ -9,6 +9,7 @@ const PICKS = {
 	"diamond":preload("res://art/mining/diamond-pickaxe.png"),
 	"netherite":preload("res://art/mining/netherite-pickaxe.png")
 }
+const STOCK_HEIGHT := 30
 const METALS = {
 	"iron":preload("res://art/mining/iron-ingot.png"),
 	"golden":preload("res://art/mining/gold-ingot.png"),
@@ -88,6 +89,19 @@ static func bar(view,b,left: float,top: float):
 	var points := Mining.points(b)
 	for i in 10:
 		view.draw_texture_rect(BAR[clampi(points-2*i,0,2)],Rect2(left+i*16,top-17,16,16),false)
+
+static func stock(view,b,left: float,top: float):
+	var x := roundf(left)+5
+	for ore in METALS:
+		var count := str(b.mine.stock.get(ore,0))
+		var box := Rect2(x,roundf(top)+2,24,24)
+		view.draw_texture_rect(METALS[ore],box,false)
+		var size := 15 if count.length()<4 else 12
+		var width: float = view.font.get_string_size(count,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
+		var at := Vector2(box.end.x+6-ceilf(width),box.end.y+2)
+		view.draw_string_outline(view.font,at,count,HORIZONTAL_ALIGNMENT_LEFT,-1,size,4,Color.BLACK)
+		view.draw_string(view.font,at,count,HORIZONTAL_ALIGNMENT_LEFT,-1,size,Color.WHITE)
+		x += 40
 
 static func gear(view,b,p: Vector2,radius: float,top: float):
 	var left := p.x-radius-35

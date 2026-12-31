@@ -60,7 +60,7 @@ func advance(sim,b):
 			finish(sim,b,m.order)
 			m.order = ""
 	# Mining and the smithing table work independently.
-	if sim.ticks-m.swing>=roundi(0.8/sim.STEP):
+	if sim.ticks-m.swing>=roundi(0.5/sim.STEP):
 		m.swing = sim.ticks
 		cues.mine = true
 	m.progress += sim.STEP/maxf(sim.STEP,miningTime(b))

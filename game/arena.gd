@@ -307,8 +307,9 @@ func _draw() -> void:
 			elif b.axe or b.sword or not b.mine.is_empty():
 				var age := sim.ticks-b.last_attack
 				var swing := 0.0
-				if b.last_attack>=0 and age<20:
-					swing = deg_to_rad(b.stats.swing_degrees)*minf(age/8.0,(20-age)/12.0)
+				var swingTicks := 28 if not b.mine.is_empty() else 20
+				if b.last_attack>=0 and age<swingTicks:
+					swing = deg_to_rad(b.stats.swing_degrees)*minf(age/8.0,float(swingTicks-age)/(swingTicks-8))
 				elif not b.mine.is_empty() and sim.ticks-b.mine.swing<26:
 					swing = 0.42*sin(PI*(sim.ticks-b.mine.swing)/26.0)
 				draw_set_transform_matrix(get_arena_transform()*Transform2D(b.facing+PI/4+swing,p))
@@ -550,7 +551,10 @@ func draw_enchants(b: Simulation.Ball,p: Vector2,radius: float):
 	var origin := Vector2(clampf(p.x+gap if right else p.x-gap-134,2,frameSize.x-136),clampf(p.y-22,3,frameSize.y-3-height))
 	if equipment and (p.x-radius<150 or p.x+radius+150>frameSize.x):
 		var y := p.y+radius+40
-		origin = Vector2(clampf(p.x-67,3,frameSize.x-137),y if y+height<frameSize.y-3 else maxf(3,p.y-radius-65-height-StatusView.height(b)))
+		var stockHeight := MiningView.STOCK_HEIGHT if not b.mine.is_empty() else 0
+		if stockHeight>0 and p.y-radius<45+stockHeight+StatusView.height(b):
+			y += 18+16+stockHeight+StatusView.height(b)
+		origin = Vector2(clampf(p.x-67,3,frameSize.x-137),y if y+height<frameSize.y-3 else maxf(3,p.y-radius-65-height-StatusView.height(b)-stockHeight))
 	elif b.cart:
 		var bottom := p.y+radius+18
 		origin = Vector2(clampf(p.x-67,3,frameSize.x-137),bottom if bottom+height<=frameSize.y-3 else maxf(3,p.y-radius-height-47))
@@ -587,20 +591,24 @@ func draw_status(b: Simulation.Ball, i: int) -> void:
 	var prefix := ceilf(font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x)+7
 	var width := slots*stride+prefix
 	var left := clampf(p.x-slots*stride*0.5-prefix,6,frameSize.x-6-width)
-	var top := p.y-b.radius*camera_zoom-stride-7
+	var stockHeight := MiningView.STOCK_HEIGHT if not b.mine.is_empty() else 0
+	var top := p.y-b.radius*camera_zoom-stride-7-stockHeight
 	var equipped := not b.mine.is_empty() or not b.gear.is_empty()
 	var extra := StatusView.height(b)+(18 if equipped else 0)
-	var row := Rect2(left,top-extra,maxf(width,242 if extra else 0),stride+extra)
+	var below := stockHeight>0 and top-extra<4
+	if below:
+		top = p.y+b.radius*camera_zoom+30+extra
+	var row := Rect2(left,top-extra,maxf(width,242 if extra else 0),stride+extra+stockHeight)
 	for attempt in 4:
 		var blocked := false
 		for other in health_rows:
 			if row.intersects(other):
-				row.position.y = other.position.y-row.size.y-2
+				row.position.y = other.end.y+2 if below else other.position.y-row.size.y-2
 				blocked = true
 				break
 		if not blocked:
 			break
-	top = clampf(row.position.y+extra,4+extra,frameSize.y-20)
+	top = clampf(row.position.y+extra,4+extra,frameSize.y-20-stockHeight)
 	row.position.y = top-extra
 	health_rows.append(row)
 	draw_string_outline(font,Vector2(left,top+15),value,HORIZONTAL_ALIGNMENT_LEFT,-1,17,4,Color.BLACK)
@@ -608,7 +616,9 @@ func draw_status(b: Simulation.Ball, i: int) -> void:
 	left += prefix
 	if equipped:
 		MiningView.bar(self,b,left,top)
-		MiningView.gear(self,b,p,b.radius*camera_zoom,top)
+		MiningView.gear(self,b,p,b.radius*camera_zoom,top+stockHeight)
+	if stockHeight:
+		MiningView.stock(self,b,left,top+stride)
 	StatusView.bar(self,b,left,top-18 if equipped else top)
 	var variant = StatusView.BLACK if b.status.level("wither") else (StatusView.GREEN if b.status.level("poison") else null)
 	for j in slots:
