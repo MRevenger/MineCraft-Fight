@@ -20,6 +20,7 @@ func _init():
 	presets[0].cd = preload("res://game/simulation.gd").rules.test.timeout_seconds
 	for i in Terrain.THEMES.size():
 		maps.append(Terrain.template(i))
+	maps.append_array(Terrain.portraitMaps())
 
 func load_data():
 	var sourcePath := path
@@ -38,6 +39,8 @@ func load_data():
 	if data.get("combat_version",0)<7:
 		for i in range(8,Terrain.THEMES.size()):
 			maps.append(Terrain.template(i))
+	if data.get("combat_version",0)<13:
+		maps.append_array(Terrain.portraitMaps())
 	presets = data.presets
 	if data.get("combat_version",0)<6:
 		var trident := TRIDENT.duplicate()
@@ -108,7 +111,7 @@ func save() -> bool:
 	var file := FileAccess.open(path+".tmp",FileAccess.WRITE)
 	if file==null:
 		return false
-	file.store_string(JSON.stringify({"combat_version":12,"maps":maps,"presets":presets,"teams":teams}))
+	file.store_string(JSON.stringify({"combat_version":13,"maps":maps,"presets":presets,"teams":teams}))
 	file.flush()
 	var ok := file.get_error()==OK
 	file.close()

@@ -90,6 +90,48 @@ static func template(i: int) -> Dictionary:
 				fill(map,Rect2i(p,Vector2i.ONE),"amethyst_cluster")
 	return map
 
+# Each row describes the top half. Rotate it 180 degrees for equal approaches.
+static func portraitMaps() -> Array:
+	return [
+		portraitMap("紫水晶洞 · 星棱回廊（竖屏）","紫水晶洞",[
+			"dd.c.dd",
+			"d.cbc.d",
+			"*.b.b.*",
+			"...c...",
+			"b.....b",
+			"..ccc..",
+			".c.b.c.",
+		],{"d":"deepslate_tiles","c":"calcite","b":"budding_amethyst"},{"*":"amethyst_cluster"}),
+		portraitMap("洞穴 · 暖灯矿井（竖屏）","洞穴",[
+			"oo....dd",
+			"o....dgd",
+			"a.....gd",
+			"LppppppL",
+			"da.....a",
+			"dd....aa",
+			"dx....ao",
+			"xd....oo",
+		],{"o":"coal_ore","d":"cobbled_deepslate","a":"andesite","g":"gold_ore",
+			"p":"spruce_planks","x":"deepslate_diamond_ore"},{"L":"lantern"})
+	]
+
+static func portraitMap(title: String,theme: String,rows: Array,tiles: Dictionary,props: Dictionary) -> Dictionary:
+	var map := {"name":title,"theme":theme,"environment":default_env(theme),"circle":false,
+		"width":rows[0].length(),"height":rows.size()*2,"radius":7,"texts":[],"walls":{},"floor":{}}
+	var origin := Vector2i(bounds(map).position)
+	var last := Vector2i(map.width-1,map.height-1)
+	for y in rows.size():
+		for x in map.width:
+			var symbol: String = rows[y][x]
+			var offset := Vector2i(x,y)
+			for cell in [origin+offset,origin+last-offset]:
+				var rect := Rect2i(cell,Vector2i.ONE)
+				if tiles.has(symbol):
+					fill(map,rect,tiles[symbol],"floor")
+				if props.has(symbol):
+					fill(map,rect,props[symbol])
+	return map
+
 static func fill(map: Dictionary,rect: Rect2i,id: String,plane:="walls"):
 	for x in range(rect.position.x,rect.end.x):
 		for y in range(rect.position.y,rect.end.y):

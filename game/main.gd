@@ -13,6 +13,7 @@ const COLORS := ["红","蓝","绿","黄","紫"]
 var db := Library.new()
 var screen := ""
 var chosen := 0
+var portraitList := false
 var team := 0
 var from_teams := false
 var entries := []
@@ -243,7 +244,17 @@ func maps():
 	scroll.add_child(list)
 	entries.clear()
 	controls.clear()
-	for i in db.maps.size():
+	# Keep saved indices stable for edit/delete while prioritizing tall maps.
+	var order := range(db.maps.size())
+	var portrait := movieSize.y>movieSize.x
+	if portrait:
+		var tall := order.filter(func(i): return db.maps[i].height>db.maps[i].width and not db.maps[i].circle)
+		order = tall + order.filter(func(i): return not tall.has(i))
+	if portrait!=portraitList and not order.is_empty():
+		chosen = order[0]
+	portraitList = portrait
+	entries.resize(order.size())
+	for i in order:
 		var m = db.maps[i]
 		var row = Button.new()
 		row.custom_minimum_size = Vector2(860,108)
@@ -253,7 +264,7 @@ func maps():
 		preview.data = m
 		text(Rect2(192,10,635,44),m.name,24,Color.WHITE,0,row)
 		text(Rect2(192,55,638,40),Terrain.description(m)+"      障碍 %d" % m.walls.size(),18,SOFT,0,row)
-		entries.append(row)
+		entries[i] = row
 		row.pressed.connect(Sfx.click)
 		row.pressed.connect(select_map.bind(i))
 		row.gui_input.connect(func(e):
@@ -270,7 +281,7 @@ func maps():
 	var filter = func(value):
 		search = value
 		var first := -1
-		for i in entries.size():
+		for i in order:
 			var m = db.maps[i]
 			entries[i].visible = value.strip_edges().is_empty() or (m.name+" "+m.theme+" "+Terrain.environment(m)).to_lower().contains(value.strip_edges().to_lower())
 			if entries[i].visible and first<0:
@@ -282,7 +293,7 @@ func maps():
 	query.text_changed.connect(filter)
 	filter.call(search)
 	if chosen>=0:
-		scroll.set_deferred("scroll_vertical",maxi(0,chosen*112-224))
+		scroll.set_deferred("scroll_vertical",maxi(0,order.find(chosen)*112-224))
 
 func select_map(index):
 	chosen = index

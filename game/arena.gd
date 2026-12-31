@@ -462,9 +462,15 @@ func fit_camera():
 	var bounds := Rect2(Vector2.ZERO,VIEW)
 	if not sim.layout.is_empty():
 		var grid := Simulation.Terrain.bounds(sim.layout)
-		bounds = Rect2(sim.STAGE.position+grid.position*sim.CELL,grid.size*sim.CELL).grow(60)
-		if grid.size==Simulation.Terrain.SIZE:
+		bounds = Rect2(sim.STAGE.position+grid.position*sim.CELL,grid.size*sim.CELL)
+		if frameSize.y>frameSize.x:
+			# Fit the single tile rim, keeping extra space only below the watermark.
+			var margin := sim.CELL.x+5.0
+			bounds = bounds.grow_individual(margin,margin,margin,64.0)
+		elif grid.size==Simulation.Terrain.SIZE:
 			bounds = Rect2(Vector2.ZERO,VIEW)
+		else:
+			bounds = bounds.grow(60)
 	camera_center = bounds.get_center()
 	fit_zoom = minf(frameSize.x/bounds.size.x,frameSize.y/bounds.size.y)
 	camera_zoom = fit_zoom
