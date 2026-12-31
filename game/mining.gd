@@ -70,6 +70,7 @@ func step(sim):
 
 func advance(sim,b):
 	var m: Dictionary = b.mine
+	var completingArmor: bool = m.work==1 and not upgrading(m)
 	if m.work>0:
 		m.work -= 1
 		if m.work==0:
@@ -98,7 +99,9 @@ func advance(sim,b):
 			m.work = maxi(1,roundi(b.stats.forgeSeconds/sim.STEP))
 			if upgrading(m):
 				b.refreshMaxHp(true)
-			cues.forge = true
+			# A queued job can start on the same tick as an armor swap.
+			if not completingArmor:
+				cues.forge = true
 
 static func nextMaterial(m: Dictionary) -> String:
 	# Reserve the highest affordable upgrade before rotating armor batches.
@@ -151,7 +154,7 @@ func finish(sim,b,ore: String):
 			piece.enchants[key] = piece.enchants.get(key,0)+1
 			cues.enchant = true
 		else:
-			equip(sim,b,pieceFor(ore,slot),false)
+			equip(sim,b,pieceFor(ore,slot))
 		return
 	# A spare piece can go straight to a teammate with a free or weaker slot.
 	for ally in sim.balls:
@@ -179,16 +182,14 @@ func drop(sim,b,piece: Dictionary):
 			drops.append({"piece":piece,"team":b.team,"pos":b.pos,"owner":b.get_instance_id()})
 			return
 
-func equip(sim,b,piece: Dictionary,playSounds:=true):
+func equip(sim,b,piece: Dictionary):
 	if not canWear(b,piece):
 		return
 	if b.gear.has(piece.slot):
-		if playSounds:
-			cues.unequip = true
+		cues.unequip = true
 		drop(sim,b,b.gear[piece.slot])
 	b.gear[piece.slot] = piece
-	if playSounds:
-		cues[piece.material] = true
+	cues[piece.material] = true
 
 func onDeath(sim,b):
 	for piece in b.gear.values():
