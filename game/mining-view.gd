@@ -63,6 +63,9 @@ static func icon(view,piece: Dictionary,box: Rect2):
 			var src := Rect2(start,y,width,1)
 			view.draw_texture_rect_region(texture,Rect2(box.position+src.position*box.size/16,src.size*box.size/16),src,Color(3.6,1.2,3.2,0.9))
 
+static func toolTexture(m: Dictionary) -> Texture2D:
+	return PICKS[m.order if Mining.upgrading(m) else m.tool]
+
 static func world(view):
 	var tick: int = view.sim.ticks
 	for item in view.sim.mining.drops:
@@ -72,6 +75,11 @@ static func world(view):
 	for b in view.sim.balls:
 		if b.mine.is_empty() or b.hp<=0:
 			continue
+		if Mining.upgrading(b.mine):
+			for i in 5:
+				var phase := ((tick+i*8)%40)/40.0
+				var offset: Vector2 = Vector2.from_angle(i*2.4+phase)*b.radius*(0.8+phase*0.55)
+				view.draw_rect(Rect2(b.pos+offset,Vector2.ONE*3),Color(1,0.78,0.31,1-phase))
 		var age: int = tick-b.mine.oreTick
 		if age<94:
 			var at: Vector2 = b.pos+Vector2(b.radius+2,-b.radius-age*0.34)

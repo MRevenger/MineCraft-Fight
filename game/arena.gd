@@ -283,7 +283,7 @@ func _draw() -> void:
 		elif b.stand:
 			size /= 1.11803
 		if b.hp==0:
-			var icon = MiningView.PICKS[b.mine.tool] if not b.mine.is_empty() else EnchantView.TABLE if b.table else BrewView.STAND if not b.brew.is_empty() else Effects.CART if b.cart else TRIDENT if b.trident else BOW if b.bow else (SWORD if b.sword else (AXE if b.axe else TEST))
+			var icon = MiningView.toolTexture(b.mine) if not b.mine.is_empty() else EnchantView.TABLE if b.table else BrewView.STAND if not b.brew.is_empty() else Effects.CART if b.cart else TRIDENT if b.trident else BOW if b.bow else (SWORD if b.sword else (AXE if b.axe else TEST))
 			Death.paint(self,get_arena_transform(),icon,b,sim.ticks-b.death_tick)
 		else:
 			var opacity: float = Simulation.rules.effects.invisibility.opacity if b.status.level("invisibility") else 1.0
@@ -313,7 +313,7 @@ func _draw() -> void:
 				elif not b.mine.is_empty() and sim.ticks-b.mine.swing<26:
 					swing = 0.42*sin(PI*(sim.ticks-b.mine.swing)/26.0)
 				draw_set_transform_matrix(get_arena_transform()*Transform2D(b.facing+PI/4+swing,p))
-				draw_texture_rect(MiningView.PICKS[b.mine.tool] if not b.mine.is_empty() else SWORD if b.sword else AXE,Rect2(-size/2,size),false,Color(1,1,1,opacity) if sim.ticks-b.hit_tick>=15 else tint)
+				draw_texture_rect(MiningView.toolTexture(b.mine) if not b.mine.is_empty() else SWORD if b.sword else AXE,Rect2(-size/2,size),false,Color(1,1,1,opacity) if sim.ticks-b.hit_tick>=15 else tint)
 				draw_set_transform_matrix(get_arena_transform())
 			else:
 				draw_texture_rect(TEST, Rect2(p-size/2,size), false, tint)

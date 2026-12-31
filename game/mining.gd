@@ -60,7 +60,7 @@ func advance(sim,b):
 			finish(sim,b,m.order)
 			m.order = ""
 	# Mining and the smithing table work independently.
-	if sim.ticks-m.swing>=roundi(0.5/sim.STEP):
+	if sim.ticks-m.swing>=roundi((1.0/3.0)/sim.STEP):
 		m.swing = sim.ticks
 		cues.mine = true
 	m.progress += sim.STEP/maxf(sim.STEP,miningTime(b))
@@ -80,18 +80,28 @@ func advance(sim,b):
 					m.tool = "iron"
 					cues.broken = true
 	if m.work==0:
-		# Rotate eligible batches so high Fortune cannot starve rarer ores.
-		var ores: Array = m.stock.keys()
-		for i in ores.size():
-			var index: int = (m.nextOre+i)%ores.size()
-			var ore: String = ores[index]
-			if m.stock[ore]>=3:
-				m.nextOre = index+1
-				m.stock[ore] -= 3
-				m.order = ore
-				m.work = maxi(1,roundi(b.stats.forgeSeconds/sim.STEP))
-				cues.forge = true
-				break
+		var material := nextMaterial(m)
+		if material!="":
+			m.stock[material] -= 3
+			m.order = material
+			m.work = maxi(1,roundi(b.stats.forgeSeconds/sim.STEP))
+			cues.forge = true
+
+static func nextMaterial(m: Dictionary) -> String:
+	# Reserve the highest affordable upgrade before rotating armor batches.
+	for tier in range(TIERS.size()-1,TIERS.find(m.tool),-1):
+		if m.stock.get(TIERS[tier],0)>=3:
+			return TIERS[tier]
+	var ores: Array = m.stock.keys()
+	for i in ores.size():
+		var index: int = (m.nextOre+i)%ores.size()
+		if m.stock[ores[index]]>=3:
+			m.nextOre = index+1
+			return ores[index]
+	return ""
+
+static func upgrading(m: Dictionary) -> bool:
+	return m.work>0 and TIERS.find(m.order)>TIERS.find(m.tool)
 
 static func pieceFor(material: String,slot: int) -> Dictionary:
 	return {"material":material,"slot":slot,"life":float(LIFE[material]),"enchants":{}}
