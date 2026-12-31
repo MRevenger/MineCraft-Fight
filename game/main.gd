@@ -34,6 +34,14 @@ var options_note
 var movie_folder := ""
 var movie_format := "mp4"
 var movie_fps := 30
+const RESOLUTIONS := {
+	Vector2i(1280,800):"16:10", Vector2i(1920,1200):"16:10",
+	Vector2i(1280,720):"16:9", Vector2i(1920,1080):"16:9", Vector2i(2560,1440):"16:9",
+	Vector2i(1024,768):"4:3", Vector2i(1440,1080):"4:3",
+	Vector2i(1080,1080):"1:1", Vector2i(1080,1350):"4:5", Vector2i(1080,1440):"3:4",
+	Vector2i(720,1280):"9:16", Vector2i(1080,1920):"9:16", Vector2i(1440,2560):"9:16"
+}
+var movieSize := Vector2i(1280,800)
 var volume := 100
 
 func videos_path():
@@ -51,6 +59,8 @@ func read_options():
 	movie_folder = options.get_value("video","folder",videos_path())
 	movie_format = options.get_value("video","format","mp4")
 	movie_fps = options.get_value("video","fps",30)
+	var savedSize = options.get_value("video","resolution",Vector2i(1280,800))
+	movieSize = savedSize if RESOLUTIONS.has(savedSize) else Vector2i(1280,800)
 	set_volume(volume)
 
 func settings():
@@ -87,11 +97,18 @@ func settings():
 		set_volume(v)
 		amount.text = str(int(v))+"%"
 	)
-	text(Rect2(214,355,810,46),"录像保存文件夹",21,SOFT,0)
-	var path = field(Rect2(214,410,675,51),"")
+	text(Rect2(214,337,166,48),"录像分辨率",20,SOFT,0)
+	var resolution = put(OptionButton.new(),Rect2(368,337,354,48))
+	resolution.name = "VideoResolution"
+	for dims in RESOLUTIONS:
+		var shape = "竖屏" if dims.x<dims.y else ("横屏" if dims.x>dims.y else "方形")
+		resolution.add_item("%s  %s    %d × %d" % [shape,RESOLUTIONS[dims],dims.x,dims.y])
+	resolution.select(RESOLUTIONS.keys().find(movieSize))
+	text(Rect2(214,402,810,46),"录像保存文件夹",21,SOFT,0)
+	var path = field(Rect2(214,452,675,51),"")
 	path.max_length = 0
 	path.text = movie_folder
-	button(Rect2(905,410,151,51),"浏览…",func():
+	button(Rect2(905,452,151,51),"浏览…",func():
 		var picker := FileDialog.new()
 		picker.access = FileDialog.ACCESS_FILESYSTEM
 		picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR
@@ -105,7 +122,7 @@ func settings():
 		picker.canceled.connect(picker.queue_free)
 		picker.popup_centered(Vector2i(900,590))
 	)
-	button(Rect2(214,486,211,48),"恢复默认目录",func(): path.text = videos_path(),null,18)
+	button(Rect2(214,523,211,48),"恢复默认目录",func(): path.text = videos_path(),null,18)
 	options_note = text(Rect2(190,565,900,54),"",19,GOLD)
 	button(Rect2(300,691,332,56),"保存设置",func():
 		var folder = path.text.strip_edges().replace("\\","/")
@@ -116,6 +133,7 @@ func settings():
 		options.set_value("game","volume",int(slider.value))
 		options.set_value("video","folder",folder)
 		options.set_value("video","fps",RATES[fps.selected])
+		options.set_value("video","resolution",RESOLUTIONS.keys()[resolution.selected])
 		options.set_value("video","format",FORMATS[format_box.selected])
 		if options.save(preferences_path)==OK:
 			back.call()
@@ -719,7 +737,20 @@ func fight():
 	back = battle_menu
 	clear()
 	arena.recording.fps = movie_fps
-	page.add_child(arena)
+	# Render at the export size. Only the preview is scaled to the menu canvas.
+	var preview := SubViewportContainer.new()
+	var surface := SubViewport.new()
+	surface.size = movieSize
+	surface.disable_3d = true
+	surface.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
+	preview.add_child(surface)
+	page.add_child(preview)
+	var scaleFactor := minf(1280.0/movieSize.x,800.0/movieSize.y)
+	preview.scale = Vector2.ONE*scaleFactor
+	preview.position = (Vector2(1280,800)-Vector2(movieSize)*scaleFactor)*0.5
+	preview.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	arena.setFrameSize(movieSize)
+	surface.add_child(arena)
 	arena.battle_over.connect(finish_battle)
 
 func finish_battle(winner: int):
@@ -746,7 +777,7 @@ func battle_menu(ended:=false,winner:=-1):
 		var rec = arena.recording
 		rec.stop()
 		var info = text(Rect2(90,612,1100,47),rec.reason,17,GOLD,1,shade)
-		var export_button = button(Rect2(369,540,542,62),"保存录像  ·  "+movie_format.to_upper(),func(): choose_movie(shade,info),shade,23)
+		var export_button = button(Rect2(369,540,542,62),"保存录像  ·  %s  ·  %d × %d" % [movie_format.to_upper(),movieSize.x,movieSize.y],func(): choose_movie(shade,info),shade,23)
 		export_button.disabled = rec.frames==0 or rec.reason!=""
 	else:
 		arena.recording.pause(true)

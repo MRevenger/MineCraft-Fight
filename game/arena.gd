@@ -63,10 +63,20 @@ var hearts: Array
 var heart_outline: Texture2D
 var health_rows: Array[Rect2] = []
 var backdrop := Node2D.new()
+var outerTile: ImageTexture
 var camera_center := Vector2(640,400)
 var camera_zoom := 1.0
 var fit_zoom := 1.0
 const VIEW := Vector2(1280,800)
+var frameSize := VIEW
+var renderSize := VIEW
+var frameTransform := Transform2D.IDENTITY
+
+func setFrameSize(pixels: Vector2i):
+	renderSize = Vector2(pixels)
+	var ratio := minf(renderSize.x,renderSize.y)/800.0
+	frameSize = renderSize/ratio
+	frameTransform = Transform2D(0,Vector2.ONE*ratio,0,Vector2.ZERO)
 
 func _ready() -> void:
 	fire_audio.stream = preload("res://art/fx/fire.ogg")
@@ -81,6 +91,7 @@ func _ready() -> void:
 	room = StoneRoom.build(sim.FIELD)
 	# Keep the hundreds of static tiles off the per-frame drawing path.
 	backdrop.show_behind_parent = true
+	backdrop.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	backdrop.draw.connect(draw_background)
 	add_child(backdrop)
 	fit_camera()
@@ -195,16 +206,16 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouse:
 		var frame := hud_transform()
 		var at: Vector2 = frame.affine_inverse()*event.position
-		if not Rect2(Vector2.ZERO,VIEW).has_point(at):
+		if not Rect2(Vector2.ZERO,frameSize).has_point(at):
 			return
 		if event is InputEventMouseButton and event.pressed:
 			if event.button_index==MOUSE_BUTTON_MIDDLE:
 				fit_camera()
 			elif event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-				var anchor := (at-VIEW/2)/camera_zoom
+				var anchor := (at-frameSize/2)/camera_zoom
 				var factor := pow(1.15,event.factor if event.factor>0 else 1.0)
 				camera_zoom = clampf(camera_zoom*(factor if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.0/factor),fit_zoom*0.45,fit_zoom*4)
-				camera_center += anchor-(at-VIEW/2)/camera_zoom
+				camera_center += anchor-(at-frameSize/2)/camera_zoom
 				update_camera()
 		elif event is InputEventMouseMotion and event.button_mask & (MOUSE_BUTTON_MASK_LEFT|MOUSE_BUTTON_MASK_MIDDLE):
 			camera_center -= event.relative/(frame.x.length()*camera_zoom)
@@ -223,7 +234,15 @@ func _input(event: InputEvent) -> void:
 	queue_redraw()
 
 func draw_background():
-	backdrop.draw_texture_rect(room, Rect2(0,0,1280,800), false)
+	if sim.layout.is_empty() or frameSize.is_equal_approx(VIEW):
+		backdrop.draw_texture_rect(room,Rect2(Vector2.ZERO,VIEW),false)
+	else:
+		# Atlas regions cannot repeat independently of the rest of the atlas.
+		if outerTile==null:
+			outerTile = ImageTexture.create_from_image(Board.tile(Simulation.Terrain.THEMES[sim.layout.theme][3]).get_image())
+		backdrop.draw_set_transform(sim.STAGE.position,0,sim.CELL/outerTile.get_size())
+		backdrop.draw_texture_rect(outerTile,Rect2(-4096,-4096,8192,8192),true,Color(0.22,0.22,0.22))
+		backdrop.draw_set_transform(Vector2.ZERO)
 	if not sim.layout.is_empty():
 		Board.paint(backdrop,sim.layout,sim.STAGE,sim.blocks.pistons)
 
@@ -333,8 +352,8 @@ func _draw() -> void:
 		if visible_unit(sim.balls[i]):
 			draw_status(sim.balls[i], i)
 	if Time.get_ticks_msec()<rate_until:
-		draw_rect(Rect2(585,19,110,38),DARK)
-		label(609,45,"× "+str(rate/4.0),MINT,21)
+		draw_rect(Rect2(frameSize.x/2-55,19,110,38),DARK)
+		label(frameSize.x/2-31,45,"× "+str(rate/4.0),MINT,21)
 
 func draw_effects(b: Simulation.Ball):
 	var p := b.pos
@@ -447,7 +466,7 @@ func fit_camera():
 		if grid.size==Simulation.Terrain.SIZE:
 			bounds = Rect2(Vector2.ZERO,VIEW)
 	camera_center = bounds.get_center()
-	fit_zoom = minf(VIEW.x/bounds.size.x,VIEW.y/bounds.size.y)
+	fit_zoom = minf(frameSize.x/bounds.size.x,frameSize.y/bounds.size.y)
 	camera_zoom = fit_zoom
 	update_camera()
 
@@ -457,16 +476,16 @@ func update_camera():
 	queue_redraw()
 
 func screen_point(p: Vector2) -> Vector2:
-	return (p-camera_center)*camera_zoom+VIEW/2
+	return (p-camera_center)*camera_zoom+frameSize/2
 
 func visible_unit(b: Simulation.Ball) -> bool:
-	return Rect2(Vector2.ZERO,VIEW).grow(b.radius*camera_zoom).has_point(screen_point(b.pos))
+	return Rect2(Vector2.ZERO,frameSize).grow(b.radius*camera_zoom).has_point(screen_point(b.pos))
 
 func get_arena_transform() -> Transform2D:
 	return hud_transform()*Transform2D(0,Vector2.ONE*camera_zoom,0,screen_point(Vector2.ZERO))
 
 func hud_transform() -> Transform2D:
-	return Transform2D.IDENTITY
+	return frameTransform
 
 func draw_bar(start: Vector2, fraction: float, tint: Color):
 	var amount := clampf(fraction,0,1)*16
@@ -496,7 +515,7 @@ func draw_skills(b: Simulation.Ball):
 	var p := screen_point(b.pos).round()
 	var radius := b.radius*camera_zoom
 	var elapsed := (sim.ticks-maxi(0,b.last_attack))*Simulation.STEP
-	var start := Vector2(clampf(p.x-32,2,1214),minf(771,p.y+radius+8))
+	var start := Vector2(clampf(p.x-32,2,frameSize.x-66),minf(frameSize.y-29,p.y+radius+8))
 	draw_bar(start,b.cooldown_progress(sim.ticks),MINT if b.charging else Color.WHITE)
 	if b.axe and sim.crit_ready(b):
 		var plus := Rect2(start+Vector2(26,14),Vector2(12,12))
@@ -510,15 +529,15 @@ func draw_enchants(b: Simulation.Ball,p: Vector2,radius: float):
 	if b.enchants.is_empty():
 		return
 	var height := 42+22*b.enchants.size()
-	var right := p.x<180 or (p.x<1100 and cos(b.facing)<0)
+	var right := p.x<180 or (p.x<frameSize.x-180 and cos(b.facing)<0)
 	var gap := maxf(radius+14,38)
-	var origin := Vector2(clampf(p.x+gap if right else p.x-gap-134,2,1144),clampf(p.y-22,3,797-height))
+	var origin := Vector2(clampf(p.x+gap if right else p.x-gap-134,2,frameSize.x-136),clampf(p.y-22,3,frameSize.y-3-height))
 	if b.cart:
 		var bottom := p.y+radius+18
-		origin = Vector2(clampf(p.x-67,3,1143),bottom if bottom+height<=797 else maxf(3,p.y-radius-height-47))
+		origin = Vector2(clampf(p.x-67,3,frameSize.x-137),bottom if bottom+height<=frameSize.y-3 else maxf(3,p.y-radius-height-47))
 	elif b.trident and not b.dash_trail.is_empty():
 		var below := p.y+radius+30
-		origin.y = below if below+height<797 else maxf(3,p.y-radius-height-44)
+		origin.y = below if below+height<frameSize.y-3 else maxf(3,p.y-radius-height-44)
 	var box := Rect2(origin,Vector2(134,height))
 	draw_rect(box,Color("100317ed"))
 	draw_rect(box.grow(-2),Color("4b178b"),false,2)
@@ -548,7 +567,7 @@ func draw_status(b: Simulation.Ball, i: int) -> void:
 	var value := str(b.hp)
 	var prefix := ceilf(font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x)+7
 	var width := slots*stride+prefix
-	var left := clampf(p.x-slots*stride*0.5-prefix,6,1274-width)
+	var left := clampf(p.x-slots*stride*0.5-prefix,6,frameSize.x-6-width)
 	var top := p.y-b.radius*camera_zoom-stride-7
 	var extra := StatusView.height(b)
 	var row := Rect2(left,top-extra,maxf(width,242 if extra else 0),stride+extra)
@@ -561,7 +580,7 @@ func draw_status(b: Simulation.Ball, i: int) -> void:
 				break
 		if not blocked:
 			break
-	top = clampf(row.position.y+extra,4+extra,780)
+	top = clampf(row.position.y+extra,4+extra,frameSize.y-20)
 	row.position.y = top-extra
 	health_rows.append(row)
 	draw_string_outline(font,Vector2(left,top+15),value,HORIZONTAL_ALIGNMENT_LEFT,-1,17,4,Color.BLACK)
