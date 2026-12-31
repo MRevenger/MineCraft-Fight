@@ -34,7 +34,17 @@ class Ball:
 	var impactPoint := Vector2.ZERO
 	var previousPos := Vector2.ZERO
 	var stunUntil := 0
+	var boundUntil := 0
+	var bindTick := -1
+	var table := false
+	var hostileCast := false
+	var castTick := -1
+
+	func rooted(tick: int) -> bool:
+		return stunned(tick) or tick<boundUntil
+
 	var skillReadyTick := 0
+	var skillStart := 0
 
 	func stunned(tick: int) -> bool:
 		return tick<stunUntil
@@ -44,8 +54,9 @@ class Ball:
 		if extra<=0:
 			return
 		stunUntil = tick+duration
-		if stand:
+		if stand or table:
 			skillReadyTick += extra
+			skillStart += extra
 		if trident:
 			ready_from += extra
 			charge_tick += extra
@@ -116,11 +127,22 @@ class Ball:
 		var level := mini(old+levels,int(stats.enchants[key].max))
 		if level<=old:
 			return false
-		enchants[key] = level
-		enchant_tick = tick
+		setRank(key,level,tick)
 		return true
 
+	func setRank(key: String,rank: int,tick: int):
+		if rank==0:
+			enchants.erase(key)
+		else:
+			enchants[key] = rank
+		enchant_tick = tick
+
+	func skillInterval() -> float:
+		return maxf(STEP,cooldown*(1.0-bonus("efficiency"))) if table else cooldown
+
 	func interval() -> float:
+		if table:
+			return maxf(STEP,stats.bookSeconds/maxf(0.1,1+bonus("infinity")))
 		if not brew.is_empty():
 			return cooldown
 		if bow:
@@ -134,6 +156,8 @@ class Ball:
 		return clampf(stats.draw_seconds*bow_factor(),STEP,interval())
 
 	func cooldown_progress(tick: int) -> float:
+		if table:
+			return clampf((tick-maxi(0,last_attack))*STEP/interval(),0,1)
 		if not brew.is_empty():
 			return 1.0-float(brew.cd)/brew.period
 		if trident:
@@ -401,6 +425,7 @@ func reset() -> bool:
 			b.status.cfg = rules.effects
 			b.enchant_rng = match_rng
 			b.stats = unitStats(unit)
+			b.table = unit.get("kind","")=="enchanting_table"
 			b.stand = unit.get("kind","test")=="test"
 			b.trident = unit.get("kind","test")=="trident"
 			b.bow = unit.get("kind","test")=="bow"
@@ -417,7 +442,7 @@ func reset() -> bool:
 			b.cooldown = unit.cd
 			if unit.get("kind","")=="brewing_stand":
 				brewing.setup(b,unit.get("brewSeconds",3.0),STEP)
-			b.skillReadyTick = maxi(1,roundi(b.cooldown/STEP))
+			b.skillReadyTick = maxi(1,roundi(b.skillInterval()/STEP))
 			b.cart = unit.get("kind","test")=="minecart"
 			if b.cart:
 				b.speedGain = unit.get("speedGain",b.stats.speedGain)
@@ -475,8 +500,16 @@ func step() -> void:
 			b.trace.append(b.pos)
 			if b.trace.size() > TRACE_LENGTH:
 				b.trace.remove_at(0)
-		if b.stunned(ticks) or b.cart:
-			if b.stunned(ticks):
+		if b.table and not b.stunned(ticks):
+			b.skillReadyTick = b.skillStart+roundi(b.skillInterval()/STEP)
+			if ticks>=b.skillReadyTick:
+				preload("res://game/enchanting.gd").cast(self,b)
+				b.skillStart = ticks
+				b.skillReadyTick = ticks+roundi(b.skillInterval()/STEP)
+		if b.rooted(ticks) or b.cart:
+			if b.rooted(ticks):
+				if b.trident and not b.stunned(ticks):
+					update_trident(b)
 				blocks.sample(self,b,b.pos)
 			continue
 		if b.trident:
@@ -508,7 +541,7 @@ func step() -> void:
 					continue
 				resolve_pair(balls[i], balls[j])
 		for b in balls:
-			if b.hp<=0 or b.dashing or b.charging or b.cart or b.stunned(ticks):
+			if b.hp<=0 or b.dashing or b.charging or b.cart or b.rooted(ticks):
 				continue
 			if not obstacles.is_empty():
 				resolve_tiles(b)
@@ -520,7 +553,7 @@ func step() -> void:
 					resolve_tiles(b)
 					resolve_wall(b)
 	for b in balls:
-		if b.hp>0 and b.dashing and not b.stunned(ticks):
+		if b.hp>0 and b.dashing and not b.rooted(ticks):
 			move_dash(b)
 	if not carts.is_empty():
 		moveCarts()
@@ -532,7 +565,7 @@ func step() -> void:
 			continue
 		attacked = attacked or b.pending>0 or b.poisonDamage>0
 	for b in balls:
-		if (b.axe or b.sword or b.bow) and b.hp>0 and not b.stunned(ticks) and aim_and_attack(b):
+		if (b.axe or b.sword or b.bow or b.table) and b.hp>0 and not b.stunned(ticks) and aim_and_attack(b):
 			attacked = true
 	if attacked or not impacts.is_empty():
 		settle_damage()
@@ -632,12 +665,12 @@ func deflectCart(cart: Ball,offset: Vector2,enemy: Ball):
 func moveCarts():
 	var steps := 1
 	for cart in carts:
-		if cart.hp>0 and not cart.stunned(ticks):
+		if cart.hp>0 and not cart.rooted(ticks):
 			steps = maxi(steps,ceili(minf(cart.stats.speedLimit,cart.velocity.length()*cart.status.moveScale*blocks.maxBoost)*STEP/8.0))
 	for i in steps:
 		for cart in carts:
 			cart.previousPos = cart.pos
-			if cart.hp<=0 or cart.stunned(ticks):
+			if cart.hp<=0 or cart.rooted(ticks):
 				continue
 			var shift := cart.recoil.limit_length(1.5/steps)
 			cart.recoil -= shift
@@ -649,7 +682,7 @@ func moveCarts():
 			resolveCartTiles(cart)
 		var impulses := {}
 		for cart in carts:
-			if cart.hp<=0 or cart.stunned(ticks):
+			if cart.hp<=0 or cart.rooted(ticks):
 				continue
 			for enemy in balls:
 				if enemy.team==cart.team or enemy.hp<=0 or enemy.dashing:
@@ -677,7 +710,8 @@ func moveCarts():
 						cart.impactTick = ticks
 						cart.cartContacts[id] = true
 						if cart.enchants.has("fortune"):
-							enemy.stun(ticks,roundi(cart.bonus("fortune")/STEP))
+							var victim := enemy if cart.bonus("fortune")>0 else cart
+							victim.stun(ticks,roundi(absf(cart.bonus("fortune"))/STEP))
 				if cart.cartContacts.has(id) and not cartContact(cart,enemy,finish,finish):
 					cart.cartContacts.erase(id)
 		for target in impulses:
@@ -702,13 +736,22 @@ func nearest_enemy(b: Ball) -> Ball:
 func aim_and_attack(b: Ball) -> bool:
 	var target := nearest_enemy(b)
 	var nearest := b.pos.distance_squared_to(target.pos) if target else INF
-	if target==null or (not b.bow and nearest>float(b.stats.tracking)**2):
+	if target==null or (not b.table and not b.bow and nearest>float(b.stats.tracking)**2):
 		b.facing = -PI/4
 		b.drawing = false
 		b.draw_progress = 0
 		return false
 	# Facing is visual only. The weapon never steers or changes the contact radius.
 	b.facing = (target.pos-b.pos).angle()
+	if b.table:
+		if ticks-maxi(0,b.last_attack)>=maxi(1,roundi(b.interval()/STEP)):
+			b.last_attack = ticks
+			arrows.append({"source":b,"pos":b.pos,"direction":Vector2.from_angle(b.facing),
+				"damage":roundi(b.damage*maxf(0,1+b.bonus("sharpness")+b.bonus("power"))),
+				"level":b.enchants.get("flame",0),"fire":b.enchants.get("fire",0),
+				"punch":b.bonus("punch"),"knockback":b.bonus("knockback"),
+				"channeling":int(b.bonus("channeling")),"start":ticks})
+		return false
 	if b.bow:
 		draw_bow(b)
 		return false
@@ -720,7 +763,7 @@ func aim_and_attack(b: Ball) -> bool:
 	b.last_attack = ticks
 	b.impact = target.pos
 	if b.axe:
-		direct_hit(b,target,roundi(b.status.melee(b.damage)*(1+b.bonus("sharpness"))*(b.stats.critical_multiplier if b.critical else 1.0)))
+		direct_hit(b,target,roundi(b.status.melee(b.damage)*maxf(0,1+b.bonus("sharpness"))*(b.stats.critical_multiplier if b.critical else 1.0)))
 	else:
 		sweep(b)
 	return true
@@ -737,32 +780,34 @@ func sweep(b: Ball):
 		var direction := offset.normalized()
 		if offset.length()>b.swing_range or direction.dot(forward)<limit-0.000001:
 			continue
-		var direct := roundi(b.status.melee(b.damage)*(1+b.bonus("sharpness")))
+		var direct := roundi(b.status.melee(b.damage)*maxf(0,1+b.bonus("sharpness")))
 		if direct<=0:
 			continue
 		if not direct_hit(b,enemy,direct):
 			continue
-		push(enemy,direction*b.bonus("knockback"))
-		ignite(enemy,"fire",b.enchants.get("fire",0))
+		var force := b.bonus("knockback")
+		push(enemy if force>=0 else b,direction*force)
+		var rank := int(b.enchants.get("fire",0))
+		ignite(enemy if rank>=0 else b,"fire",absi(rank))
 
 func direct_hit(source: Ball,enemy: Ball,damage: int) -> bool:
 	if enemy.status.blockAttack(damage):
 		return false
 	enemy.pending += damage
-	if damage>0 and source.hp>0 and source.bonus("mending")>0:
+	if damage>0 and source.hp>0 and source.bonus("mending")!=0:
 		drains.append([source,enemy,damage])
 	return true
 
-func grantEffect(b: Ball,id: String,rank:=0,seconds:=0.0,skipLast:=false,potency:=1.0):
+func grantEffect(b: Ball,id: String,rank:=0,seconds:=0.0,skipLast:=false,potency:=1.0,burnSource:="normal"):
 	if b.hp<=0 or not rules.effects.has(id):
 		return
 	var spec: Dictionary = rules.effects[id]
 	var duration: float = seconds if seconds>0 else spec.seconds
 	if id=="burning" and environment=="沙漠":
 		duration *= 2
-	b.status.apply(id,rank if rank>0 else int(spec.level),roundi(duration/STEP),ticks,skipLast,potency)
+	b.status.apply(id,rank if rank>0 else int(spec.level),roundi(duration/STEP),ticks,skipLast,potency,burnSource)
 
-func ignite(enemy: Ball,source: String,rank:=1):
+func ignite(enemy: Ball,source: String,rank:=1,book:=false):
 	if rank<=0:
 		return
 	var cfg: Dictionary = rules.effects.burning
@@ -776,7 +821,8 @@ func ignite(enemy: Ball,source: String,rank:=1):
 			duration = cfg.magmaSeconds
 		"lightning":
 			duration = cfg.lightningSeconds
-	grantEffect(enemy,"burning",1,duration,source in ["fire","flame"])
+	var enchanted := source in ["fire","flame"]
+	grantEffect(enemy,"burning",1,duration,enchanted and not book,1.0,source if enchanted else "normal")
 
 func push(enemy: Ball,force: Vector2):
 	if enemy.charging or enemy.stunned(ticks) or force.is_zero_approx():
@@ -828,18 +874,22 @@ func settle_damage():
 		if b.poisonDamage>0:
 			var available := maxi(0,b.hp+b.status.shield-int(rules.effects.poison.floorHp))
 			poison = mini(available,roundi(b.poisonDamage*b.status.protection()*(1-b.bonus("durability"))))
-		var total := incoming(b)+poison
+		var drain := roundi(healing.get(b,0.0))
+		var total := incoming(b)+poison+maxi(0,-drain)
 		var absorbed := mini(total,b.status.shield)
 		b.status.shield -= absorbed
 		b.hp = before-total+absorbed
 		b.pending = 0
 		b.poisonDamage = 0
 		if not b.executed:
-			heal(b,healing.get(b,0.0))
+			heal(b,maxi(0,drain))
 		b.hp = maxi(b.hp,0)
 		if total>0:
 			b.previous_hp = before
 			b.hit_tick = ticks
+			if b.hp>0 and b.enchants.has("binding"):
+				b.bindTick = ticks
+				b.boundUntil = ticks+1+roundi(rules.enchanting_table.bindingSeconds/STEP)
 			if b.hp==0:
 				b.death_tick = ticks
 				b.trace.clear()
@@ -883,8 +933,8 @@ func resolve_pair(a: Ball, b: Ball) -> void:
 		return
 	var dist := offset.length()
 	var normal := offset / dist if dist > 0.00001 else Vector2.RIGHT
-	var fixedA := a.charging or a.stunned(ticks)
-	var fixedB := b.charging or b.stunned(ticks)
+	var fixedA := a.charging or a.rooted(ticks)
+	var fixedB := b.charging or b.rooted(ticks)
 	if fixedA and fixedB:
 		return
 	var share_a := 0.0 if fixedA else (1.0 if fixedB else 0.5)
@@ -1010,11 +1060,9 @@ func move_dash(b: Ball):
 		b.dash_hits[id] = true
 		if not direct_hit(b,target,b.dash_damage()):
 			continue
-		if b.bonus("channeling")>0:
-			target.lightning_tick = ticks
-			target.lightning_pos = target.pos
-			target.pending += int(b.bonus("channeling"))
-			ignite(target,"lightning")
+		if b.bonus("channeling")!=0:
+			var struck := target if b.bonus("channeling")>0 else b
+			strikeLightning(struck,absi(int(b.bonus("channeling"))))
 	if wall:
 		wall_hits += 1
 	elif b.dash_steps>0:
@@ -1081,7 +1129,7 @@ func draw_bow(b: Ball):
 	b.drawing = false
 	b.draw_progress = 0
 	arrows.append({"source":b,"pos":b.pos,"direction":Vector2.from_angle(b.facing),
-		"damage":roundi(b.damage*(1+b.bonus("power"))),"punch":b.bonus("punch"),
+		"damage":roundi(b.damage*maxf(0,1+b.bonus("power"))),"punch":b.bonus("punch"),
 		"level":b.enchants.get("flame",0)})
 
 # Return the fraction of a segment at first entry, or 2 for a miss.
@@ -1100,6 +1148,25 @@ static func box_entry(p: Vector2,delta: Vector2,box: Rect2) -> float:
 		if low>high:
 			return 2.0
 	return low
+
+func bookHit(source: Ball,target: Ball,shot: Dictionary):
+	for signValue in [1,-1]:
+		var victim := target if signValue==1 else source
+		var fire := maxi(0,shot.fire*signValue)
+		var flame := maxi(0,shot.level*signValue)
+		ignite(victim,"fire",fire,true)
+		ignite(victim,"flame",flame,true)
+		var force := maxf(0,shot.punch*signValue)+maxf(0,shot.knockback*signValue)
+		if force>0:
+			push(victim,shot.direction*signValue*force)
+	if shot.channeling!=0:
+		strikeLightning(target if shot.channeling>0 else source,absi(shot.channeling))
+
+func strikeLightning(victim: Ball,damage: int):
+	victim.lightning_tick = ticks
+	victim.lightning_pos = victim.pos
+	victim.pending += damage
+	ignite(victim,"lightning")
 
 func move_arrows():
 	for i in range(arrows.size()-1,-1,-1):
@@ -1140,12 +1207,16 @@ func move_arrows():
 		arrows.remove_at(i)
 		if target==null:
 			continue
+		if source.table:
+			if direct_hit(source,target,shot.damage):
+				bookHit(source,target,shot)
+			continue
 		arrow_hit_tick = ticks
 		source.bow_hits += 1
 		if not direct_hit(source,target,shot.damage):
 			continue
-		ignite(target,"flame",shot.level)
-		if shot.punch>0:
-			push(target,direction*shot.punch)
+		ignite(target if shot.level>=0 else source,"flame",absi(shot.level))
+		if shot.punch!=0:
+			push(target if shot.punch>0 else source,direction*shot.punch)
 		elif not target.stunned(ticks):
 			target.recoil += direction*source.stats.push_distance
