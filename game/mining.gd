@@ -1,7 +1,9 @@
 extends RefCounted
 
 const SLOTS := ["helmet","chestplate","leggings","boots"]
-const SPEED := {"stone":4,"iron":6,"golden":12,"diamond":8,"netherite":9}
+const SPEED := {"stone":4,"iron":6,"golden":7,"diamond":8,"netherite":9}
+# Java attack damage, with gold interpolated between iron and diamond.
+const ATTACK := {"stone":3.0,"iron":4.0,"golden":4.5,"diamond":5.0,"netherite":6.0}
 const TIERS := ["stone","iron","golden","diamond","netherite"]
 const ARMOR := {
 	"golden":[2,5,3,1],"iron":[2,6,5,2],"diamond":[3,8,6,3],"netherite":[3,8,6,3]
@@ -14,7 +16,7 @@ var drops := []
 var cues := {}
 
 static func setup(b):
-	b.mine = {"tool":"stone","goldUses":0,"stock":{},"progress":0.0,"nextOre":0,"work":0,"order":"",
+	b.mine = {"tool":"stone","baseDamage":b.damage,"stock":{},"progress":0.0,"nextOre":0,"work":0,"order":"",
 		"lastOre":"","oreTick":-1000,"amount":0,"swing":-1000}
 
 static func miningTime(b) -> float:
@@ -74,11 +76,6 @@ func advance(sim,b):
 			m.stock[ore] = m.stock.get(ore,0)+m.amount
 			cues.stone = true
 			cues.orb = true
-			if m.tool=="golden":
-				m.goldUses -= 1
-				if m.goldUses<=0:
-					m.tool = "iron"
-					cues.broken = true
 	if m.work==0:
 		var material := nextMaterial(m)
 		if material!="":
@@ -113,8 +110,8 @@ static func canWear(b,piece: Dictionary) -> bool:
 func finish(sim,b,ore: String):
 	if TIERS.find(ore)>TIERS.find(b.mine.tool):
 		b.mine.tool = ore
-		b.mine.goldUses = 3 if ore=="golden" else 0
-		cues.orb = true
+		b.damage = roundi(b.mine.baseDamage*ATTACK[ore]/ATTACK.stone)
+		b.refreshMaxHp(true)
 		return
 	var slots := [[],[],[]]
 	for i in SLOTS.size():

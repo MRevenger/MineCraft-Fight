@@ -139,10 +139,17 @@ class Ball:
 		else:
 			enchants[key] = rank
 		if key=="durability":
-			var nextMax := maxi(1,roundi(baseHp*(1.0+bonus("durability"))))
-			hp = clampi(roundi(float(hp)*nextMax/max_hp),1 if hp>0 else 0,nextMax)
-			max_hp = nextMax
+			refreshMaxHp()
 		enchant_tick = tick
+
+	func refreshMaxHp(upgraded:=false):
+		var tier := 0 if mine.is_empty() else Mining.TIERS.find(mine.tool)
+		var nextMax := maxi(1,roundi(baseHp*(1.0+0.2*tier)*(1.0+bonus("durability"))))
+		# Upgrades grant the new hearts. Enchantment changes keep the health ratio.
+		if hp>0:
+			var current := hp+(nextMax-max_hp) if upgraded else roundi(float(hp)*nextMax/max_hp)
+			hp = clampi(current,1,nextMax)
+		max_hp = nextMax
 
 	func skillInterval() -> float:
 		return maxf(STEP,cooldown*(1.0-bonus("efficiency"))) if table else cooldown
@@ -441,6 +448,7 @@ func reset() -> bool:
 			b.stand = unit.get("kind","test")=="test"
 			b.trident = unit.get("kind","test")=="trident"
 			b.bow = unit.get("kind","test")=="bow"
+			b.damage = int(unit.damage)
 			b.baseHp = int(unit.hp)
 			b.max_hp = b.baseHp
 			b.hp = b.max_hp
@@ -453,7 +461,6 @@ func reset() -> bool:
 			b.label = unit.name
 			b.axe = unit.get("kind","test")=="diamond_axe"
 			b.team = unit.team
-			b.damage = int(unit.damage)
 			b.cooldown = unit.cd
 			if unit.get("kind","")=="brewing_stand":
 				brewing.setup(b,unit.get("brewSeconds",3.0),STEP)
