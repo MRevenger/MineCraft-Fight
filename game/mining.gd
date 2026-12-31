@@ -82,6 +82,8 @@ func advance(sim,b):
 			m.stock[material] -= 3
 			m.order = material
 			m.work = maxi(1,roundi(b.stats.forgeSeconds/sim.STEP))
+			if upgrading(m):
+				b.refreshMaxHp(true)
 			cues.forge = true
 
 static func nextMaterial(m: Dictionary) -> String:
@@ -99,6 +101,9 @@ static func nextMaterial(m: Dictionary) -> String:
 
 static func upgrading(m: Dictionary) -> bool:
 	return m.work>0 and TIERS.find(m.order)>TIERS.find(m.tool)
+
+static func visibleTool(m: Dictionary) -> String:
+	return m.order if upgrading(m) else m.tool
 
 static func pieceFor(material: String,slot: int) -> Dictionary:
 	return {"material":material,"slot":slot,"life":float(LIFE[material]),"enchants":{}}
@@ -132,7 +137,7 @@ func finish(sim,b,ore: String):
 			piece.enchants[key] = piece.enchants.get(key,0)+1
 			cues.enchant = true
 		else:
-			equip(sim,b,pieceFor(ore,slot))
+			equip(sim,b,pieceFor(ore,slot),false)
 		return
 	# A spare piece can go straight to a teammate with a free or weaker slot.
 	for ally in sim.balls:
@@ -160,14 +165,16 @@ func drop(sim,b,piece: Dictionary):
 			drops.append({"piece":piece,"team":b.team,"pos":b.pos,"owner":b.get_instance_id()})
 			return
 
-func equip(sim,b,piece: Dictionary):
+func equip(sim,b,piece: Dictionary,playSounds:=true):
 	if not canWear(b,piece):
 		return
 	if b.gear.has(piece.slot):
-		cues.unequip = true
+		if playSounds:
+			cues.unequip = true
 		drop(sim,b,b.gear[piece.slot])
 	b.gear[piece.slot] = piece
-	cues[piece.material] = true
+	if playSounds:
+		cues[piece.material] = true
 
 func onDeath(sim,b):
 	for piece in b.gear.values():

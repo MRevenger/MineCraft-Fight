@@ -64,7 +64,7 @@ static func icon(view,piece: Dictionary,box: Rect2):
 			view.draw_texture_rect_region(texture,Rect2(box.position+src.position*box.size/16,src.size*box.size/16),src,Color(3.6,1.2,3.2,0.9))
 
 static func toolTexture(m: Dictionary) -> Texture2D:
-	return PICKS[m.order if Mining.upgrading(m) else m.tool]
+	return PICKS[Mining.visibleTool(m)]
 
 static func world(view):
 	var tick: int = view.sim.ticks

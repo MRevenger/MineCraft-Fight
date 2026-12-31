@@ -143,13 +143,17 @@ class Ball:
 		enchant_tick = tick
 
 	func refreshMaxHp(upgraded:=false):
-		var tier := 0 if mine.is_empty() else Mining.TIERS.find(mine.tool)
+		var tier := 0 if mine.is_empty() else Mining.TIERS.find(Mining.visibleTool(mine))
 		var nextMax := maxi(1,roundi(baseHp*(1.0+0.2*tier)*(1.0+bonus("durability"))))
+		if nextMax==max_hp:
+			return
 		# Upgrades grant the new hearts. Enchantment changes keep the health ratio.
 		if hp>0:
 			var current := hp+(nextMax-max_hp) if upgraded else roundi(float(hp)*nextMax/max_hp)
 			hp = clampi(current,1,nextMax)
 		max_hp = nextMax
+		# A recent hit must not flash the pre-upgrade heart count.
+		previous_hp = hp
 
 	func skillInterval() -> float:
 		return maxf(STEP,cooldown*(1.0-bonus("efficiency"))) if table else cooldown
