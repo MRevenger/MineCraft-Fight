@@ -44,6 +44,7 @@
 | 矿车 | 500 | 矿车初速 50，穿过敌人时按撞击前速度的一半造成伤害，沿行驶方向给目标叠加撞击前车速的 25%，不触发撞墙伤害，随后按预设的「移速增加」百分比加速（默认 10%，填 0 可关闭），速度上限 9999。同一目标脱离后再次接触才会结算。可附魔耐久、经验修补和大运 I。三种附魔均可抽取时，大运概率为 1%，命中后目标眩晕 2 秒，结束后以叠加击退后的速度继续移动。 |
 | 矿镐 | 1500 | 单体攻击，持续挖矿升级工具、锻造护甲，并将换下的装备留给队友。 |
 | 附魔台 | 1500 | 每 3 秒投书，每 5 秒随机强化友方或削弱敌方。 |
+| 蜂巢 | 1500 | 每 3 秒孵化蜜蜂，采蜜、酿蜜并在受袭后集体反击。蜇刺附带可延长的中毒效果。 |
 | 酿造台 | 1000 | 每轮三瓶，依次自饮、喷溅或投掷滞留药水。 |
 
 ### 矿镐与护甲
@@ -117,3 +118,7 @@ godot --headless --export-release "Windows Desktop" build/MineCraft-Fight.exe
 感谢 [Owen1212055/mc-assets](https://github.com/Owen1212055/mc-assets) 提供物品与方块渲染图。项目使用 [Godot Engine](https://godotengine.org/license/) 开发。
 
 这是独立制作的非官方项目，与 Mojang Studios 和 Microsoft 无隶属关系。Minecraft 及相关素材的权利归各自权利人所有。
+
+## Toy 静态网页版
+
+在 Windows 上安装 Git、Python、fonttools、Noto Sans SC 可变字体和 Godot 4.6.2 标准版及其 Web 导出模板。将环境变量 TOY_GODOT 设为 Godot 控制台程序路径，在仓库根目录运行 `./tools/toy/build-toy.ps1`。脚本读取当前 HEAD 中的游戏文件，生成的 ZIP 位于 distribution/toy。通过 HTTP 静态服务器打开游戏，浏览器需支持 WebGL 2 和 WebAssembly。禁用本地数据库时进度只保留到页面关闭。网页版不包含桌面录像功能。

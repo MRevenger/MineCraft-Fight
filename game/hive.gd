@@ -214,4 +214,3 @@ func step(sim):
 			sim.resolve_wall(b)
 		else:
 			b.velocity = (b.pos-b.previousPos)/sim.STEP
-
