@@ -61,7 +61,7 @@ static func applyRoll(sim,source,target) -> bool:
 static func cast(sim,source):
 	var candidates := []
 	for target in sim.balls:
-		if target.hp<=0:
+		if target.hp<=0 or target.bee:
 			continue
 		var hostile: bool = target.team!=source.team
 		var canCurse: bool = hostile and ((source.stats.vanishingChance>0 and not target.enchants.has("vanishing")) or (source.stats.bindingChance>0 and not target.enchants.has("binding")))

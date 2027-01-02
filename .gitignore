@@ -3,3 +3,5 @@ build/
 videos/
 *.log
 .DS_Store
+/distribution/
+/logs/

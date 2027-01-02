@@ -3,6 +3,12 @@ extends RefCounted
 # Key, label, minimum, maximum, increment, optional display scale.
 const EXTRA := {
 	"test": [],
+	"bee_nest": [
+		["beeHp","蜜蜂生命值",1,9999,1],["flightSpeed","采蜜飞行速度",1,3000,1],
+		["attackSpeed","追击速度",1,3000,1],["gatherSeconds","采蜜时间（秒）",0.1,999,0.1],
+		["workSeconds","酿蜜时间（秒）",0.1,999,0.1],["boostSeconds","加速持续（秒）",1,999,1],
+		["healFraction","蜂巢回血（%）",0,100,1,100],["poisonSeconds","中毒时间（秒）",0.1,999,0.1]
+	],
 	"diamond_axe": [
 		["range","攻击范围",1,3000,1],["tracking","索敌范围",1,3000,1],
 		["charge_seconds","暴击蓄力（秒）",0,999,0.05],["critical_multiplier","暴击倍率",1,100,0.05]
@@ -109,6 +115,9 @@ static func loadPresets(path: String,db) -> void:
 	if data.get("presetVersion",0)<14:
 		db.addDefault(db.PICK)
 		ids["pickaxe"] = true
+	if data.get("presetVersion",0)<15:
+		db.addDefault(db.HIVE)
+		ids["bee_nest"] = true
 	for group in db.teams:
 		for id in group.keys():
 			if not ids.has(id):
@@ -124,7 +133,7 @@ static func savePresets(path: String,presets: Array,rules: Dictionary) -> bool:
 			return false
 		migrateFire(existing)
 		data.merge(existing,true)
-	data.presetVersion = 14
+	data.presetVersion = 15
 	data.presets = presets
 	var temp := path+".tmp"
 	var f := FileAccess.open(temp,FileAccess.WRITE)

@@ -13,7 +13,8 @@ const CART := {"id":"minecart","kind":"minecart","name":"矿车","hp":500,"damag
 const BREWER := {"id":"brewing_stand","kind":"brewing_stand","name":"酿造台","hp":1000,"damage":0,"cd":5.0,"brewSeconds":3.0,"speed":100}
 const TABLE := {"id":"enchanting_table","kind":"enchanting_table","name":"附魔台","hp":1500,"damage":100,"cd":5.0,"speed":100}
 const PICK := {"id":"pickaxe","kind":"pickaxe","name":"矿镐","hp":1500,"damage":50,"cd":2.0,"speed":100}
-var presets := [TEST.duplicate(),AXE.duplicate(),SWORD.duplicate(),BOW.duplicate(),TRIDENT.duplicate(),CART.duplicate(),BREWER.duplicate(),TABLE.duplicate(),PICK.duplicate()]
+const HIVE := {"id":"bee_nest","kind":"bee_nest","name":"蜂巢","hp":1500,"damage":20,"cd":3.0,"speed":50}
+var presets := [TEST.duplicate(),AXE.duplicate(),SWORD.duplicate(),BOW.duplicate(),TRIDENT.duplicate(),CART.duplicate(),BREWER.duplicate(),TABLE.duplicate(),PICK.duplicate(),HIVE.duplicate()]
 var teams := [{"diamond_axe":2},{"iron_sword":2}]
 var writable := true
 
@@ -95,6 +96,8 @@ func load_data():
 		addDefault(TABLE)
 	if data.get("combat_version",0)<14:
 		addDefault(PICK)
+	if data.get("combat_version",0)<15:
+		addDefault(HIVE)
 
 func addDefault(template: Dictionary):
 	var item := template.duplicate()
@@ -111,7 +114,7 @@ func save() -> bool:
 	var file := FileAccess.open(path+".tmp",FileAccess.WRITE)
 	if file==null:
 		return false
-	file.store_string(JSON.stringify({"combat_version":14,"maps":maps,"presets":presets,"teams":teams}))
+	file.store_string(JSON.stringify({"combat_version":15,"maps":maps,"presets":presets,"teams":teams}))
 	file.flush()
 	var ok := file.get_error()==OK
 	file.close()

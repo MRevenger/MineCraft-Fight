@@ -23,8 +23,29 @@ class Ball:
 	func cartHalfSize() -> Vector2:
 		return Vector2(radius,radius*9.0/11.0)
 
+	var bee := {}
+	var hive := {}
 	var fieldId := ""
 	var fieldScale := 1.0
+	var cruiseSpeed := 0.0
+	var recoverAt := -1
+	var escapeDir := Vector2.ZERO
+
+	func checkMomentum(tick: int,normal: Vector2):
+		# Leave the elastic impulse untouched. Only recover a persistent stall.
+		if cruiseSpeed>0 and velocity.length()<cruiseSpeed*0.05:
+			if recoverAt<0:
+				recoverAt = tick+roundi(0.5/STEP)
+			escapeDir = normal
+
+	func recoverMomentum(tick: int):
+		if recoverAt<0:
+			return
+		if velocity.length()>=cruiseSpeed*0.05:
+			recoverAt = -1
+		elif tick>=recoverAt:
+			velocity = escapeDir*cruiseSpeed*0.5
+			recoverAt = -1
 	var slimeTick := -1
 	var brew := {}
 	var cart := false
@@ -237,6 +258,8 @@ var ticks := 0
 var wall_hits := 0
 var ball_hits := 0
 var layout := {}
+var originalFields := {}
+var colony := preload("res://game/hive.gd").new()
 var originalWalls := {}
 var originalObstacles := {}
 var blocks := preload("res://game/block-world.gd").new()
@@ -262,6 +285,7 @@ var carts: Array[Ball] = []
 
 func configure(map: Dictionary, lineup: Array) -> bool:
 	layout = map.duplicate(true)
+	originalFields = map.get("fields",{}).duplicate()
 	originalWalls = map.walls.duplicate()
 	environment = Terrain.environment(map)
 	poison_multiplier = 2.0 if environment=="沼泽" else 1.0
@@ -412,6 +436,7 @@ func _init() -> void:
 
 func reset() -> bool:
 	if not layout.is_empty():
+		layout.fields = originalFields.duplicate()
 		layout.walls = originalWalls.duplicate()
 		obstacles = originalObstacles.duplicate()
 		blocks.setup(self)
@@ -426,6 +451,7 @@ func reset() -> bool:
 			# repacked on restart. Still randomize all movement directions.
 			for entry in spawns:
 				entry[1] = Vector2.from_angle(match_rng.randf_range(0,TAU))*entry[1].length()
+	colony = preload("res://game/hive.gd").new()
 	carts.clear()
 	mining = Mining.new()
 	brewing.reset()
@@ -445,9 +471,12 @@ func reset() -> bool:
 		for entry in spawns:
 			var unit = entry[2]
 			var b := Ball.new(entry[0],entry[1])
+			b.cruiseSpeed = b.velocity.length()
 			b.status.cfg = rules.effects
 			b.enchant_rng = match_rng
 			b.stats = unitStats(unit)
+			if unit.get("kind","")=="bee_nest":
+				b.hive = {"count":0,"honey":0,"boost":0}
 			b.table = unit.get("kind","")=="enchanting_table"
 			b.stand = unit.get("kind","test")=="test"
 			b.trident = unit.get("kind","test")=="trident"
@@ -491,6 +520,7 @@ func step() -> void:
 	if finished:
 		return
 	ticks += 1
+	colony.cues.clear()
 	mining.cues.clear()
 	brewing.events.clear()
 	blocks.beginTick(ticks)
@@ -514,13 +544,13 @@ func step() -> void:
 				continue
 			if environment=="森林":
 				heal(b,200)
-			elif environment=="紫水晶洞":
+			elif environment=="紫水晶洞" and not b.bee:
 				b.enchant(ticks)
 	impacts.clear()
 	while not contacts.is_empty() and ticks - contacts.front().tick > 48:
 		contacts.pop_front()
 	for b in balls:
-		if b.hp<=0:
+		if b.hp<=0 or b.bee:
 			continue
 		b.previousPos = b.pos
 		if ticks % 2 == 0:
@@ -545,6 +575,7 @@ func step() -> void:
 				if b.charging:
 					blocks.sample(self,b,b.pos)
 				continue
+		b.recoverMomentum(ticks)
 		var distance := b.velocity.length()*STEP*blocks.maxBoost*b.status.moveScale
 		var slices := maxi(1,ceili(distance/minf(10,b.radius)))
 		for part in slices:
@@ -558,17 +589,18 @@ func step() -> void:
 			b.pos += shift
 			b.recoil -= shift
 		resolve_wall(b)
+	# Flying summons are valid attack targets, never rigid obstacles.
+	var bodies: Array[Ball] = []
+	for b in balls:
+		if b.hp>0 and not b.bee and not b.dashing and not b.cart:
+			bodies.append(b)
 	# Repeat constraints for simultaneous contacts close to walls.
 	for pass_index in 3:
-		for i in balls.size():
-			if balls[i].hp<=0 or balls[i].dashing or balls[i].cart:
-				continue
-			for j in range(i + 1, balls.size()):
-				if balls[j].hp<=0 or balls[j].dashing or balls[j].cart:
-					continue
-				resolve_pair(balls[i], balls[j])
-		for b in balls:
-			if b.hp<=0 or b.dashing or b.charging or b.cart or b.rooted(ticks):
+		for i in bodies.size():
+			for j in range(i+1,bodies.size()):
+				resolve_pair(bodies[i],bodies[j])
+		for b in bodies:
+			if b.charging or b.rooted(ticks):
 				continue
 			if not obstacles.is_empty():
 				resolve_tiles(b)
@@ -582,6 +614,7 @@ func step() -> void:
 	for b in balls:
 		if b.hp>0 and b.dashing and not b.rooted(ticks):
 			move_dash(b)
+	colony.step(self)
 	if not carts.is_empty():
 		moveCarts()
 	move_arrows()
@@ -826,10 +859,12 @@ func direct_hit(source: Ball,enemy: Ball,damage: int) -> bool:
 	var kind := "projectile" if source.bow or source.table else "melee"
 	damage = mining.defend(self,enemy,damage,kind,source)
 	enemy.pending += damage
+	if damage>0 and enemy.status.protection()>0:
+		colony.alarm(enemy,source)
 	if damage>0 and source.hp>0 and not source.gear.is_empty():
 		Mining.repair(self,source)
 	if damage>0 and source.hp>0 and source.bonus("mending")!=0:
-		drains.append([source,enemy,damage])
+		drains.append([source.bee.home if source.bee else source,enemy,damage])
 	return true
 
 func grantEffect(b: Ball,id: String,rank:=0,seconds:=0.0,skipLast:=false,potency:=1.0,burnSource:="normal"):
@@ -928,8 +963,11 @@ func settle_damage():
 				mining.onDeath(self,b)
 				b.death_tick = ticks
 				b.trace.clear()
-		if b.hp>0:
+		if b.bee and total>0:
+			colony.sound(self,"hurt" if b.hp>0 else "death")
+		if b.hp>0 and not b.bee:
 			survivors[b.team] = true
+	colony.respond(self)
 	if survivors.size()<=1:
 		arrows.clear()
 		winner = -1 if survivors.is_empty() else survivors.keys()[0]
@@ -982,6 +1020,10 @@ func resolve_pair(a: Ball, b: Ball) -> void:
 		return
 	a.velocity -= 2*share_a*closing * normal
 	b.velocity += 2*share_b*closing * normal
+	if not fixedA:
+		a.checkMomentum(ticks,-normal)
+	if not fixedB:
+		b.checkMomentum(ticks,normal)
 	a.shove_until = -1
 	b.shove_until = -1
 	ball_hits += 1
@@ -1114,7 +1156,7 @@ func move_dash(b: Ball):
 
 func clear_exit(b: Ball,p: Vector2) -> bool:
 	for other in balls:
-		if other==b or other.hp<=0 or other.dashing or other.cart:
+		if other==b or other.hp<=0 or other.dashing or other.cart or other.bee:
 			continue
 		if p.distance_squared_to(other.pos)<(b.radius+other.radius+1.0)**2:
 			return false
