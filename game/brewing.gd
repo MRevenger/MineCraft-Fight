@@ -56,12 +56,14 @@ static func takeBottle(b) -> Dictionary:
 	dose.potency = 1.0 if dose.id in ["invisibility","fire_resistance"] else b.status.outputScale()
 	return dose
 
-static func applyDose(sim,b,dose: Dictionary,factor:=1.0,cloud:=false):
+static func applyDose(sim,b,dose: Dictionary,factor:=1.0,cloud:=false,source=null):
 	if dose.amount>0:
 		var amount := roundi(dose.amount*dose.get("potency",1.0)*(0.5 if cloud else factor))
 		if dose.negative:
 			if not b.status.blockAttack(amount):
 				b.pending += sim.mining.defend(sim,b,amount,"magic")
+				if source and amount>0 and b.status.protection()>0:
+					sim.colony.alarm(b,source)
 		else:
 			sim.heal(b,amount)
 	elif factor>0 and dose.seconds>0:
@@ -150,7 +152,7 @@ func shatter(sim,shot):
 	finishUse(shot.owner,sim.STEP)
 	if dose.form=="lingering":
 		var size: float = cfg.cloudBlocks*sim.CELL.x
-		clouds.append({"pos":shot.pos,"dose":dose,"radius":size,"next":{},
+		clouds.append({"owner":shot.owner,"pos":shot.pos,"dose":dose,"radius":size,"next":{},
 			"start":sim.ticks,"cost":cfg.cloudCostBlocks*sim.CELL.x,
 			"lifetime":maxi(1,roundi(cfg.cloudSeconds/sim.STEP)),"remaining":size,"size":size,"scale":cfg.cloudDurationScale,
 			"repeat":maxi(1,roundi(cfg.cloudRepeat/sim.STEP))})
@@ -160,7 +162,7 @@ func shatter(sim,shot):
 			continue
 		var distance: float = b.pos.distance_to(shot.pos)
 		if distance<radius:
-			applyDose(sim,b,dose,1.0 if distance<=b.radius else 1-distance/radius)
+			applyDose(sim,b,dose,1.0 if distance<=b.radius else 1-distance/radius,false,shot.owner)
 
 func step(sim):
 	while not bursts.is_empty() and sim.ticks-bursts.front().tick>=54:
@@ -186,7 +188,7 @@ func step(sim):
 			if b.hp<=0 or sim.ticks<cloud.next.get(b,0):
 				continue
 			if b.pos.distance_to(cloud.pos)<=cloud.radius:
-				applyDose(sim,b,cloud.dose,cloud.scale,true)
+				applyDose(sim,b,cloud.dose,cloud.scale,true,cloud.get("owner"))
 				cloud.next[b] = sim.ticks+cloud.repeat
 				count += 1
 		cloud.remaining -= count*cloud.cost

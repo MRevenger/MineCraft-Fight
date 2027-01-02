@@ -11,6 +11,22 @@ var video: FileAccess
 var audio: FileAccess
 var capture: AudioEffectCapture
 var worker := Thread.new()
+var writer := Thread.new()
+
+# Own the image and file exclusively until the single outstanding job finishes.
+static func writeFrame(image: Image,file: FileAccess,count: int) -> bool:
+	var data := image.save_jpg_to_buffer(0.89)
+	if data.is_empty():
+		return false
+	for i in count:
+		if not file.store_buffer(data):
+			return false
+	return file.get_error()==OK
+
+func finishFrame():
+	if writer.is_started() and not writer.wait_to_finish():
+		reason = "录像缓存写入失败"
+
 var sample_rate := 0
 var next_check := 0
 var last_time := 0
@@ -81,16 +97,26 @@ func pause(value: bool):
 	if capture:
 		capture.clear_buffer()
 
+# The audio capture ring holds at most one second. After suspension, never
+# replay an unbounded gap as thousands of duplicate JPEGs on the UI thread.
+static func frameDelta(now: int,previous: int) -> float:
+	return clampf((now-previous)/1000000.0,0.0,1.0)
+
 func record_frame():
 	if not video or paused or not is_inside_tree():
 		return
 	var now := Time.get_ticks_usec()
 	if last_time!=0:
-		clock += (now-last_time)/1000000.0
+		clock += frameDelta(now,last_time)
 	last_time = now
 	drain()
 	var due := 1+floori(clock*fps)-frames
-	if due<=0:
+	if due<=0 or writer.is_alive():
+		return
+	finishFrame()
+	if reason!="" or audio.get_error()!=OK or due>fps*2:
+		reason = "录像缓存写入过慢，录像已停止" if due>fps*2 else "录像缓存写入失败"
+		stop()
 		return
 	if frames>=next_check:
 		next_check = frames+fps
@@ -102,15 +128,14 @@ func record_frame():
 	var image := get_viewport().get_texture().get_image()
 	if image==null:
 		return
-	var data := image.save_jpg_to_buffer(0.89)
-	for i in due:
-		video.store_buffer(data)
-		frames += 1
-	if video.get_error()!=OK or audio.get_error()!=OK:
-		reason = "录像缓存写入失败"
+	if writer.start(writeFrame.bind(image,video,due))!=OK:
+		reason = "无法启动录像线程"
 		stop()
+		return
+	frames += due
 
 func stop():
+	finishFrame()
 	if capture:
 		drain()
 		for i in AudioServer.get_bus_effect_count(0):

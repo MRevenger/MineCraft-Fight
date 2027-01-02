@@ -55,6 +55,8 @@ func sample(sim,b,pos: Vector2) -> float:
 		return 1.0
 	var cell := Vector2i(((pos-sim.STAGE.position)/sim.CELL).floor())
 	var id: String = "" if sim.obstacles.has(cell) else fields.get(cell,"")
+	if id=="honey_block" and (b.hive or b.bee):
+		id = ""
 	if b.fieldId!=id:
 		b.fieldId = id
 		if not id.is_empty():

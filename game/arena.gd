@@ -34,6 +34,7 @@ const SWEEP = [preload("res://art/fx/sweep_0.png"),
 	preload("res://art/fx/sweep_6.png"),
 	preload("res://art/fx/sweep_7.png")]
 const BrewView = preload("res://game/brew-view.gd")
+const HiveView = preload("res://game/hive-view.gd")
 const MiningView = preload("res://game/mining-view.gd")
 const EnchantView = preload("res://game/enchant-view.gd")
 const ENCHANT_NAMES = {"binding":"绑定诅咒","vanishing":"消失诅咒","purification":"提纯","lasting":"持久","oreFortune":"时运","fortune":"大运","channeling":"引雷","riptide":"激流","loyalty":"忠诚","impaling":"穿刺","sharpness":"锋利","durability":"耐久","sweeping":"横扫之刃","fire":"火焰附加","knockback":"击退","looting":"抢夺","mending":"经验修补","power":"力量","punch":"冲击","flame":"火矢","infinity":"无限","efficiency":"效率"}
@@ -52,6 +53,11 @@ var recording = preload("res://game/recording.gd").new()
 var frozen := false
 var slow := false
 var fraction := 0
+# Bound catch-up across physics callbacks sharing a single displayed frame.
+const SIM_BUDGET_US := 16000
+var budgetFrame := -1
+var spentUs := 0
+var lastStallLog := -10000
 var intro_left := 0.5
 var rate := 4
 var end_player: AudioStreamPlayer
@@ -115,16 +121,33 @@ func _physics_process(_delta: float) -> void:
 				return
 			intro_left = 0
 		Sfx.play(self,Sfx.START,-11,1.18)
+	var frame := Engine.get_process_frames()
+	if frame!=budgetFrame:
+		budgetFrame = frame
+		spentUs = 0
+	if spentUs>=SIM_BUDGET_US:
+		return
 	fraction += 1 if slow else rate
-	while fraction >= 4:
+	while fraction>=4:
 		fraction -= 4
+		var start := Time.get_ticks_usec()
 		advance()
+		var elapsed := Time.get_ticks_usec()-start
+		spentUs += elapsed
+		if elapsed>50000 and Time.get_ticks_msec()-lastStallLog>=5000:
+			lastStallLog = Time.get_ticks_msec()
+			push_warning("Slow simulation step %d us, seed %d, tick %d, bees %d" % [elapsed,sim.match_seed,sim.ticks,sim.colony.swarm.size()])
+		if spentUs>=SIM_BUDGET_US or sim.finished:
+			fraction %= 4
+			break
 
 func advance():
 	if sim.finished:
 		return
 	sim.step()
 	MiningView.audio(self)
+	for cue in sim.colony.cues:
+		Sfx.play(self,HiveView.AUDIO[cue],-14)
 	for cue in sim.brewing.events:
 		Sfx.play(self,BrewView.AUDIO[cue],-10)
 	blockEffects.advance(self)
@@ -282,13 +305,18 @@ func _draw() -> void:
 			size /= 1.33 if b.drawing else 1.25
 		elif b.stand:
 			size /= 1.11803
+		if b.bee:
+			HiveView.paint(self,b)
+			continue
 		if b.hp==0:
-			var icon = MiningView.toolTexture(b.mine) if not b.mine.is_empty() else EnchantView.TABLE if b.table else BrewView.STAND if not b.brew.is_empty() else Effects.CART if b.cart else TRIDENT if b.trident else BOW if b.bow else (SWORD if b.sword else (AXE if b.axe else TEST))
+			var icon = HiveView.NEST if b.hive else MiningView.toolTexture(b.mine) if not b.mine.is_empty() else EnchantView.TABLE if b.table else BrewView.STAND if not b.brew.is_empty() else Effects.CART if b.cart else TRIDENT if b.trident else BOW if b.bow else (SWORD if b.sword else (AXE if b.axe else TEST))
 			Death.paint(self,get_arena_transform(),icon,b,sim.ticks-b.death_tick)
 		else:
 			var opacity: float = Simulation.rules.effects.invisibility.opacity if b.status.level("invisibility") else 1.0
 			var tint := Color(2.6,0.65,0.65,opacity) if sim.ticks-b.hit_tick<15 else Color(1.45,1.45,1.45,opacity)
-			if b.table:
+			if b.hive:
+				draw_texture_rect(HiveView.NEST,Rect2(p-size/2,size),false,tint)
+			elif b.table:
 				EnchantView.altar(self,b,tint)
 			elif not b.brew.is_empty():
 				BrewView.stand(self,b,tint)
@@ -322,6 +350,8 @@ func _draw() -> void:
 				EnchantView.chains(self,b)
 			if b.status.level("burning")>0:
 				draw_texture_rect_region(FIRE,Rect2(p-Vector2(29,37),Vector2(58,64)),Rect2(0,floori(sim.ticks/5.0)%32*16,16,16),Color(1,1,1,0.85))
+	for bee in sim.colony.fallen:
+		Death.paint(self,get_arena_transform(),HiveView.BEE,bee,sim.ticks-bee.death_tick)
 	for b in sim.balls:
 		Effects.drawStatusFx(self,b)
 		draw_effects(b)
@@ -357,7 +387,7 @@ func _draw() -> void:
 			draw_skills(b)
 	health_rows.clear()
 	for i in sim.balls.size():
-		if visible_unit(sim.balls[i]):
+		if not sim.balls[i].bee and visible_unit(sim.balls[i]):
 			draw_status(sim.balls[i], i)
 	if Time.get_ticks_msec()<rate_until:
 		draw_rect(Rect2(frameSize.x/2-55,19,110,38),DARK)
@@ -509,6 +539,10 @@ func draw_bar(start: Vector2, fraction: float, tint: Color):
 		draw_texture_rect_region(CHARGE,Rect2(start,Vector2(amount*4,12)),Rect2(0,0,amount,4),tint)
 
 func draw_skills(b: Simulation.Ball):
+	if b.bee:
+		return
+	if b.hive:
+		HiveView.meter(self,b)
 	if b.stand:
 		var point := screen_point(b.pos)+Vector2(-33,b.radius*camera_zoom+22)
 		label(point.x,point.y,"%.1f s" % maxf(0,(b.skillReadyTick-maxi(sim.ticks,b.stunUntil))*Simulation.STEP),AMBER,16)

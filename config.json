@@ -1,4 +1,37 @@
 {
+  "bee_nest": {
+    "radius": 28,
+    "beeHp": 300,
+    "flightSpeed": 240,
+    "attackSpeed": 480,
+    "gatherSeconds": 6,
+    "workSeconds": 3,
+    "boostSeconds": 12,
+    "healFraction": 0.2,
+    "poisonSeconds": 5,
+    "enchants": {
+      "durability": {
+        "max": 4,
+        "weight": 30,
+        "bonus": 0.2
+      },
+      "efficiency": {
+        "max": 5,
+        "weight": 12,
+        "bonus": 0.1
+      },
+      "sharpness": {
+        "max": 5,
+        "weight": 30,
+        "bonus": 0.3
+      },
+      "mending": {
+        "max": 5,
+        "weight": 12,
+        "bonus": 0.1
+      }
+    }
+  },
   "pickaxe": {
     "radius": 22,
     "range": 200,

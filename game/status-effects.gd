@@ -15,7 +15,7 @@ func magnitude(id: String) -> float:
 	return active[id].level*active[id].potency if active.has(id) else 0.0
 
 func refresh():
-	moveScale = (1.0+magnitude("speed")*cfg.speed.perLevel)*maxf(0,1.0-magnitude("slowness")*cfg.slowness.perLevel)
+	moveScale = (1.0+magnitude("speed")*cfg.speed.perLevel)*maxf(0.1,1.0-magnitude("slowness")*cfg.slowness.perLevel)
 	shield = mini(shield,roundi(level("absorption")*cfg.absorption.perLevel))
 
 static func period(spec: Dictionary,rank: int) -> int:
